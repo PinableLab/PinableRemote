@@ -20,7 +20,7 @@ import (
 
 // loadSavedRDP reads this app's own settings and known_hosts.json.
 func loadSavedRDP() ([]savedRDP, error) {
-	dir, err := mygo.App.Path(mygo.PathUserData)
+	dir, err := remoteDataPath()
 	if err != nil {
 		return nil, err
 	}

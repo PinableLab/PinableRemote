@@ -365,8 +365,8 @@ func (a *app) computerCard(c *ui.Context, k *colors, server string) {
 		a.connect()
 	}
 	el.ContextMenu(func(m *ui.Menu) {
-		if t, err := viewer.ParseURL(server); err == nil && t.Scheme == viewer.SchemeRDP && m.Item(locales.EditComputer()).Chosen() {
-			a.editRDP(server)
+		if m.Item(locales.EditComputer()).Chosen() {
+			a.editComputer(server)
 		}
 		if m.Item(locales.RemoveComputer()).Chosen() {
 			a.removeServer(server)
@@ -839,9 +839,6 @@ func (a *app) settingsPages() []settingsPage {
 		settingSwitch(c, k, locales.Reconnect(), "", &a.cfg.Reconnect)
 		settingSwitch(c, k, locales.HighPerformance(), "", &a.cfg.HighPerformance)
 		settingSwitch(c, k, locales.SecureOnly(), "", &a.cfg.SecureOnly)
-		if settingSwitch(c, k, locales.ScreenPrivacy(), locales.ScreenPrivacyHint(), &a.cfg.RequireScreenPrivacy) {
-			a.saveConfig()
-		}
 	}}
 	credentialsPage := settingsPage{"credentials", "lock", locales.Credentials(), a.credentialsView}
 	windowPage := settingsPage{"window", "app-window", locales.Window(), func(c *ui.Context, k *colors) {

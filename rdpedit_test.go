@@ -51,7 +51,7 @@ func TestSaveEdit(t *testing.T) {
 	a := newTestApp(t)
 	server := "rdp://192.0.2.30"
 	a.cfg.Computers[server] = viewer.Computer{Name: "pc", Username: "yibo"}
-	a.editRDP(server)
+	a.editComputer(server)
 	a.editForm = rdpForm{res: resCustom, w: "1001", h: "700"}
 	a.saveEdit()
 	if a.editErr == "" || !a.editOpen || a.cfg.Computers[server].Width != 0 {
@@ -85,7 +85,7 @@ func TestEditDialogShows(t *testing.T) {
 	server := "rdp://192.0.2.30"
 	a.cfg.Servers = []string{server}
 	a.cfg.Computers[server] = viewer.Computer{Name: "office pc"}
-	a.editRDP(server)
+	a.editComputer(server)
 	a.tt.Frame()
 	for _, s := range []string{"office pc", "Resolution", "Follow window", "Scale", "Follow this PC", "Changes apply at the next connection."} {
 		if !a.tt.HasText(s) {

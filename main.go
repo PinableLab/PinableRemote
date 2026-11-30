@@ -38,7 +38,7 @@ import (
 	"github.com/si-mods/MyVNC/viewer/params"
 )
 
-const appName = "MyVNC"
+const appName = "PinableRemote"
 
 type creds struct {
 	user, pass string
@@ -869,8 +869,9 @@ func (a *app) connectTo(t *tab, server string, again bool) {
 		secTypes = pinned
 	}
 	cfg, user, pass := a.cfg, a.user, t.pass
-	if c := cfg.Computers[server]; c.Username != "" {
-		user = c.Username // the account this server last took
+	computer := cfg.Computers[server]
+	if computer.Username != "" {
+		user = computer.Username // the account this server last took
 	}
 	limit30 := false
 	if again {
@@ -887,7 +888,7 @@ func (a *app) connectTo(t *tab, server string, again bool) {
 		useStore := cfg.Remember
 		var secType atomic.Uint32
 		opt := rfb.Options{
-			Username: user, RequireScreenPrivacy: cfg.RequireScreenPrivacy,
+			Username: user, RequireScreenPrivacy: computer.RequireScreenPrivacy,
 			Shared:        cfg.Shared,
 			Encodings:     cfg.EncodingList(),
 			AutoSelect:    cfg.AutoSelect(),
@@ -1664,7 +1665,7 @@ func (a *app) parseArgs(args []string) (server string, err error) {
 
 func usage() string {
 	var b strings.Builder
-	b.WriteString("usage: MyVNC [parameters] [vnc://][host][:displayNum] | ard://host[:port] | rdp://host[:port]\n\nParameters:\n")
+	b.WriteString("usage: PinableRemote [parameters] [vnc://][host][:displayNum] | ard://host[:port] | rdp://host[:port]\n\nParameters:\n")
 	for _, p := range tigerParams(&viewer.Config{}).Params() {
 		fmt.Fprintf(&b, "  %s - %s (default=%s)\n", p.Name(), p.Description(), p.DefaultStr())
 	}
@@ -1731,6 +1732,22 @@ func takeShot(a *app, win *mygo.Window, path string, waitForSession bool) {
 	mygo.App.Exit(0)
 }
 
+// Keep the original user-data location when upgrading the bundled viewer.
+// The bundle/display name is independent of saved connections and trust.
+func remoteDataPath() (string, error) {
+	if mygo.App.Name() == appName {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		legacy := filepath.Join(config, "MyVNC")
+		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+			mygo.App.SetPath(mygo.PathUserData, legacy)
+		}
+	}
+	return mygo.App.Path(mygo.PathUserData)
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == managedDesktopSwitch {
 		os.Exit(runManagedDesktopVNC(os.Args[1:]))
@@ -1753,7 +1770,7 @@ func main() {
 		log.Fatal(perfErr)
 	}
 	args, shotPath := takeShotArg(args)
-	dir, err := mygo.App.Path(mygo.PathUserData)
+	dir, err := remoteDataPath()
 	if perf != nil {
 		dir, err = os.MkdirTemp("", "myvnc-perftest") // the user's settings stay as they are
 		log.SetOutput(io.MultiWriter(os.Stderr, perf))
@@ -1789,6 +1806,8 @@ func main() {
 			last:    updater.LastCheck,
 		}
 	}
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	mygo.App.SetName(appName)
 	mygo.App.WhenReady(func() {
 		if argErr != nil {
 			a.log.Error("command line", "err", argErr)
@@ -1813,6 +1832,16 @@ func main() {
 			BackgroundColor:   "light-dark(#efe1e6, #231e27)",
 			Content:           ui.View(a.view),
 		})
+		switch runtime.GOOS {
+		case "darwin":
+			if err := mygo.App.Dock.SetIcon(appIconPNG); err != nil {
+				a.log.Warn("dock icon", "err", err)
+			}
+		case "windows", "linux":
+			if err := win.SetIcon(appIconPNG); err != nil {
+				a.log.Warn("window icon", "err", err)
+			}
+		}
 		a.win, a.post = win, win.Update
 		if shotPath != "" {
 			go takeShot(a, win, shotPath, start != "")

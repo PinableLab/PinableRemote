@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/si-mods/MyVNC/internal/win32"
 	"github.com/si-mods/MyVNC/locales"
+	"github.com/si-mods/MyVNC/viewer"
 )
 
 // The choices of the Edit dialog of a Remote Desktop computer.
@@ -47,7 +48,8 @@ type rdpForm struct {
 	w, h string
 	zoom int
 	// local is the "scale the picture on this PC" switch.
-	local bool
+	local                bool
+	requireScreenPrivacy bool
 }
 
 // newRDPForm shows what is saved: width, height and scale of a computer.
@@ -95,14 +97,19 @@ func localDesktop(w, h, scale int32) (int32, int32) {
 	return min(max(w, 200), 8192), min(max(h, 200), 8192)
 }
 
-// editRDP opens the Edit dialog on server.
-func (a *app) editRDP(server string) {
+// editComputer opens the Edit dialog for a saved connection.
+func (a *app) editComputer(server string) {
 	c := a.cfg.Computers[server]
 	a.editFor, a.editForm, a.editErr, a.editOpen = server, newRDPForm(c.Width, c.Height, c.Scale, c.LocalScale), "", true
+	a.editForm.requireScreenPrivacy = c.RequireScreenPrivacy
 }
 
-// editView is the Edit dialog of a Remote Desktop computer: the size of its
-// desktop and its scale, which apply at the next connection.
+func isRDPAddress(server string) bool {
+	t, err := viewer.ParseURL(server)
+	return err == nil && t.Scheme == viewer.SchemeRDP
+}
+
+// editView shows the settings for this connection, applied on the next connect.
 func (a *app) editView(c *ui.Context, k *colors) {
 	title := a.editFor
 	if n := a.cfg.Computers[a.editFor].Name; n != "" {
@@ -110,32 +117,37 @@ func (a *app) editView(c *ui.Context, k *colors) {
 	}
 	dialog(c, k, &a.editOpen, title, 420, func() {
 		ui.Text(c, title).FontSize(18).FontWeight(700).TextColor(k.text)
-		ui.Field(c, locales.Resolution(), func() {
-			selectValue(c, &a.editForm.res, rdpResolutions, func(v string) string {
-				switch v {
-				case resFollow:
-					return locales.FollowWindow()
-				case resCustom:
-					return locales.CustomSize()
-				}
-				return v
+		if isRDPAddress(a.editFor) {
+			ui.Field(c, locales.Resolution(), func() {
+				selectValue(c, &a.editForm.res, rdpResolutions, func(v string) string {
+					switch v {
+					case resFollow:
+						return locales.FollowWindow()
+					case resCustom:
+						return locales.CustomSize()
+					}
+					return v
+				})
 			})
-		})
-		if a.editForm.res == resCustom {
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Field(c, locales.SizeWidth(), func() { ui.TextInput(c, &a.editForm.w) })
-				ui.Field(c, locales.SizeHeight(), func() { ui.TextInput(c, &a.editForm.h) })
+			if a.editForm.res == resCustom {
+				ui.Row(c).Gap(8).Children(func() {
+					ui.Field(c, locales.SizeWidth(), func() { ui.TextInput(c, &a.editForm.w) })
+					ui.Field(c, locales.SizeHeight(), func() { ui.TextInput(c, &a.editForm.h) })
+				})
+			}
+			ui.Field(c, locales.DesktopScale(), func() {
+				selectValue(c, &a.editForm.zoom, rdpScales, func(v int) string {
+					if v == 0 {
+						return locales.FollowThisPC()
+					}
+					return fmt.Sprintf("%d%%", v)
+				})
 			})
+			settingSwitch(c, k, locales.LocalScale(), locales.LocalScaleHint(), &a.editForm.local)
+			ui.Text(c, locales.RdpPrivacyHint()).FontSize(12).TextColor(k.textFaint).Wrap()
+		} else {
+			settingSwitch(c, k, locales.ScreenPrivacy(), locales.ScreenPrivacyHint(), &a.editForm.requireScreenPrivacy)
 		}
-		ui.Field(c, locales.DesktopScale(), func() {
-			selectValue(c, &a.editForm.zoom, rdpScales, func(v int) string {
-				if v == 0 {
-					return locales.FollowThisPC()
-				}
-				return fmt.Sprintf("%d%%", v)
-			})
-		})
-		settingSwitch(c, k, locales.LocalScale(), locales.LocalScaleHint(), &a.editForm.local)
 		if a.editErr != "" {
 			ui.Text(c, a.editErr).FontSize(12.5).TextColor(k.danger).Wrap()
 		}
@@ -153,13 +165,17 @@ func (a *app) editView(c *ui.Context, k *colors) {
 
 // saveEdit keeps the dialog's choices for the computer, or shows why not.
 func (a *app) saveEdit() {
-	w, h, scale, err := a.editForm.parse()
-	if err != nil {
-		a.editErr = locales.BadSize()
-		return
-	}
 	c := a.cfg.Computers[a.editFor]
-	c.Width, c.Height, c.Scale, c.LocalScale = w, h, scale, a.editForm.local
+	if isRDPAddress(a.editFor) {
+		w, h, scale, err := a.editForm.parse()
+		if err != nil {
+			a.editErr = locales.BadSize()
+			return
+		}
+		c.Width, c.Height, c.Scale, c.LocalScale = w, h, scale, a.editForm.local
+	} else {
+		c.RequireScreenPrivacy = a.editForm.requireScreenPrivacy
+	}
 	a.cfg.Computers[a.editFor] = c
 	a.saveConfig()
 	a.editOpen = false

@@ -1521,14 +1521,24 @@ func (msgs Messages) ScreenPrivacy() string {
 	return Catalog.Format(msgs.locale, "screenPrivacy", nil)
 }
 
-// ScreenPrivacyHint says "Applies to new connections. VNC requires a confirmed Mac curtain; Windows RDP uses a separate system session."
+// ScreenPrivacyHint says "The Mac must confirm its privacy curtain before this connection can proceed."
 // in the language the app shows.
 func ScreenPrivacyHint() string { return In(i18n.Locale()).ScreenPrivacyHint() }
 
-// ScreenPrivacyHint says "Applies to new connections. VNC requires a confirmed Mac curtain; Windows RDP uses a separate system session."
+// ScreenPrivacyHint says "The Mac must confirm its privacy curtain before this connection can proceed."
 // in the language of msgs.
 func (msgs Messages) ScreenPrivacyHint() string {
 	return Catalog.Format(msgs.locale, "screenPrivacyHint", nil)
+}
+
+// RdpPrivacyHint says "Windows RDP uses the system remote desktop session; this is not the Mac privacy curtain."
+// in the language the app shows.
+func RdpPrivacyHint() string { return In(i18n.Locale()).RdpPrivacyHint() }
+
+// RdpPrivacyHint says "Windows RDP uses the system remote desktop session; this is not the Mac privacy curtain."
+// in the language of msgs.
+func (msgs Messages) RdpPrivacyHint() string {
+	return Catalog.Format(msgs.locale, "rdpPrivacyHint", nil)
 }
 
 // ErrPrivacyUnsupported says "This VNC host does not offer verified screen privacy. For Mac, enable Remote Management with control permission. For …"
@@ -2166,8 +2176,8 @@ func (msgs Messages) StatsEncodings(summary string) string {
 // StatsRequested says "Asked {name}{auto, select, yes { (auto)} other {}}, quality {quality}, {colour, select, full {full colour} other {256…"
 // in the language the app shows.
 //
-// What MyVNC asks the server for: preferred encoding, JPEG quality level (a
-// dash for none), colour depth.
+// What PinableRemote asks the server for: preferred encoding, JPEG quality
+// level (a dash for none), colour depth.
 func StatsRequested(auto string, colour string, name string, quality string) string {
 	return In(i18n.Locale()).StatsRequested(auto, colour, name, quality)
 }
@@ -2175,8 +2185,8 @@ func StatsRequested(auto string, colour string, name string, quality string) str
 // StatsRequested says "Asked {name}{auto, select, yes { (auto)} other {}}, quality {quality}, {colour, select, full {full colour} other {256…"
 // in the language of msgs.
 //
-// What MyVNC asks the server for: preferred encoding, JPEG quality level (a
-// dash for none), colour depth.
+// What PinableRemote asks the server for: preferred encoding, JPEG quality
+// level (a dash for none), colour depth.
 func (msgs Messages) StatsRequested(auto string, colour string, name string, quality string) string {
 	return Catalog.Format(msgs.locale, "statsRequested", map[string]any{"auto": auto, "colour": colour, "name": name, "quality": quality})
 }

@@ -119,7 +119,7 @@ jobs:
           $v = (Get-Content ../../mygo.json -Raw | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force ../release | Out-Null
           Copy-Item (Get-ChildItem -Filter '*Setup*.exe' | Select-Object -First 1) "../release/MyVNC-Setup-$v-amd64.exe"
-          Copy-Item MyVNC.exe "../release/MyVNC-$v-amd64.exe"
+          Copy-Item PinableRemote.exe "../release/MyVNC-$v-amd64.exe"
           # Update files keep the names the manifest's URLs point at.
           Copy-Item update-*.json, *.tar.gz, *.delta ../release -ErrorAction SilentlyContinue
           Set-Location ../release

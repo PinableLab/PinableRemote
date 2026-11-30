@@ -166,7 +166,7 @@ func TestConnectAndDisconnect(t *testing.T) {
 	if w, h := a.tab().sess.Screen.Size(); w != 64 || h != 32 {
 		t.Errorf("screen %dx%d", w, h)
 	}
-	if a.tab().name != "fake" || a.tab().title != "fake - MyVNC (None, unencrypted)" {
+	if a.tab().name != "fake" || a.tab().title != "fake - PinableRemote (None, unencrypted)" {
 		t.Errorf("name %q, title %q", a.tab().name, a.tab().title)
 	}
 	// No chrome: the screen fills the window, whose middle is red.

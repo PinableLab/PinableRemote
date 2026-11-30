@@ -242,8 +242,6 @@ type Config struct {
 	// SecureOnly refuses the security types that send credentials or
 	// the session unprotected (SecTypesSecure).
 	SecureOnly bool
-	// RequireScreenPrivacy refuses unconfirmed VNC screen sharing. Native RDP uses a Windows session.
-	RequireScreenPrivacy bool
 	// Unencrypted lists the servers the user lets have a password over
 	// an unencrypted connection without asking.
 	Unencrypted []string
@@ -277,6 +275,8 @@ type Computer struct {
 	// LocalScale makes the desktop smaller by the scale and has this PC
 	// scale the picture up, for servers that ignore the desktop scale.
 	LocalScale bool `json:",omitempty"`
+	// RequireScreenPrivacy refuses screen sharing before the Mac confirms its privacy curtain.
+	RequireScreenPrivacy bool `json:",omitempty"`
 }
 
 // VideoDecodings are the choices of where video is decoded: the GPU when
@@ -331,7 +331,24 @@ func LoadConfig(path string) (Config, error) {
 		return c, nil
 	}
 	if err == nil {
-		err = json.Unmarshal(b, &c)
+		// Keep existing protections when migrating the former global setting.
+		legacy := struct {
+			*Config
+			RequireScreenPrivacy bool
+		}{Config: &c}
+		err = json.Unmarshal(b, &legacy)
+		if err == nil && legacy.RequireScreenPrivacy {
+			if c.Computers == nil {
+				c.Computers = make(map[string]Computer)
+			}
+			for _, server := range c.Servers {
+				if t, e := ParseURL(server); e == nil && t.Scheme != SchemeRDP {
+					computer := c.Computers[server]
+					computer.RequireScreenPrivacy = true
+					c.Computers[server] = computer
+				}
+			}
+		}
 	}
 	if _, ok := encodingNumbers[c.Encoding]; !ok || c.Encoding == "AV1" && !decode.AV1Available() {
 		c.Encoding = "Auto"

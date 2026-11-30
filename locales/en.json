@@ -232,7 +232,8 @@
   "reconnect": "Reconnect when the connection drops",
   "security": "Security",
   "screenPrivacy": "Require privacy screen",
-  "screenPrivacyHint": "Applies to new connections. VNC requires a confirmed Mac curtain; Windows RDP uses a separate system session.",
+  "screenPrivacyHint": "The Mac must confirm its privacy curtain before this connection can proceed.",
+  "rdpPrivacyHint": "Windows RDP uses the system remote desktop session; this is not the Mac privacy curtain.",
   "errPrivacyUnsupported": "This VNC host does not offer verified screen privacy. For Mac, enable Remote Management with control permission. For Windows, use RDP.",
   "errPrivacyUnconfirmed": "The Mac did not confirm the curtain. The connection was stopped.",
   "errPrivacyLost": "The Mac no longer confirms screen privacy. The session was disconnected.",
@@ -310,7 +311,7 @@
   "@statsLink": { "description": "Throughput estimate and fence round trip; rtt is a dash before one is measured." },
   "statsRequested": "Asked {name}{auto, select, yes { (auto)} other {}}, quality {quality}, {colour, select, full {full colour} other {256 colours}}",
   "@statsRequested": {
-    "description": "What MyVNC asks the server for: preferred encoding, JPEG quality level (a dash for none), colour depth.",
+    "description": "What PinableRemote asks the server for: preferred encoding, JPEG quality level (a dash for none), colour depth.",
     "placeholders": { "auto": { "type": "String", "example": "yes" }, "colour": { "type": "String", "example": "full" } }
   },
   "encodingAuto": "Auto",
@@ -319,7 +320,7 @@
     "description": "The title bar during a session: desktop name, app, security type, encryption.",
     "placeholders": {
       "name": { "type": "String", "example": "desktop" },
-      "app": { "type": "String", "example": "MyVNC" },
+      "app": { "type": "String", "example": "PinableRemote" },
       "kind": { "type": "String", "example": "ARD DH" },
       "encrypted": { "type": "String", "example": "yes" }
     }

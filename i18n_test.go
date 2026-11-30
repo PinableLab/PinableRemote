@@ -31,9 +31,9 @@ func TestLocales(t *testing.T) {
 		home, settings, language, title     string
 		level, cad, disconnect, firstChoice string
 	}{
-		{"en", "Add computer", "Settings", "Language", "fake - MyVNC (None, unencrypted)",
+		{"en", "Add computer", "Settings", "Language", "fake - PinableRemote (None, unencrypted)",
 			"Unencrypted · None", "Send Ctrl+Alt+Del", "Disconnect", "System default"},
-		{"zh-Hans", "添加计算机", "设置", "语言", "fake - MyVNC（None，未加密）",
+		{"zh-Hans", "添加计算机", "设置", "语言", "fake - PinableRemote（None，未加密）",
 			"未加密 · None", "发送 Ctrl+Alt+Del", "断开连接", "跟随系统"},
 	} {
 		t.Run(c.tag, func(t *testing.T) {

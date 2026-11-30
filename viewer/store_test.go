@@ -168,7 +168,7 @@ func TestLegacyAgentPreferenceIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := LoadConfig(path)
-	if err != nil || !c.RequireScreenPrivacy || !slices.Equal(c.Servers, []string{"ard://sample"}) {
+	if err != nil || !c.Computers["ard://sample"].RequireScreenPrivacy || !slices.Equal(c.Servers, []string{"ard://sample"}) {
 		t.Fatalf("connection preferences not preserved: %+v, %v", c, err)
 	}
 	if err := c.Save(path); err != nil {

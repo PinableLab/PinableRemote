@@ -12,7 +12,7 @@ if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
 # /D must be last and unquoted.
 $p = Start-Process $Installer -ArgumentList '/S', "/D=$InstallDir" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
-$exe = Join-Path $InstallDir 'MyVNC.exe'
+$exe = Join-Path $InstallDir 'PinableRemote.exe'
 $uninst = Join-Path $InstallDir 'Uninstall.exe'
 if (-not (Test-Path $exe)) { throw "missing $exe" }
 if (-not (Test-Path $uninst)) { throw "missing $uninst" }

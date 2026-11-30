@@ -119,7 +119,7 @@ func TestSettingsApplyLive(t *testing.T) {
 	}
 }
 
-func TestSettingsScreenPrivacySwitch(t *testing.T) {
+func TestConnectionScreenPrivacySwitch(t *testing.T) {
 	a := newTestApp(t)
 	for _, step := range []string{"Settings", "Connection"} {
 		if err := a.tt.Click(step); err != nil {
@@ -127,14 +127,33 @@ func TestSettingsScreenPrivacySwitch(t *testing.T) {
 		}
 		a.tt.Frame()
 	}
+	if _, ok := a.tt.Find("Require privacy screen"); ok {
+		t.Fatal("privacy switch is still in global settings")
+	}
+	a.settingsOpen = false
+	const target = "ard://mac"
+	const other = "vnc://other"
+	a.cfg.AddServer(target)
+	a.cfg.AddServer(other)
+	a.editComputer(target)
+	a.tt.Frame()
 	r, ok := a.tt.Find("Require privacy screen")
-	if !ok || a.cfg.RequireScreenPrivacy {
+	if !ok || a.cfg.Computers[target].RequireScreenPrivacy {
 		t.Fatalf("missing opt-in switch or enabled by default: %v", a.tt.Texts())
 	}
 	a.tt.ClickAt(r.X+r.W+20, r.Y+r.H/2)
 	a.tt.Frame()
+	if err := a.tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	a.tt.Frame()
 	saved, err := viewer.LoadConfig(filepath.Join(a.dir, "config.json"))
-	if err != nil || !saved.RequireScreenPrivacy || !a.cfg.RequireScreenPrivacy {
-		t.Fatalf("privacy preference not saved: %v, %v / %v", a.cfg.RequireScreenPrivacy, saved.RequireScreenPrivacy, err)
+	if err != nil || !saved.Computers[target].RequireScreenPrivacy || saved.Computers[other].RequireScreenPrivacy {
+		t.Fatalf("privacy preference is not isolated: %+v / %v", saved.Computers, err)
+	}
+	a.editComputer("rdp://windows")
+	a.tt.Frame()
+	if _, ok := a.tt.Find("Require privacy screen"); ok {
+		t.Fatal("VNC-only privacy switch is present for native RDP")
 	}
 }

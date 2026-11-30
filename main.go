@@ -1732,23 +1732,11 @@ func takeShot(a *app, win *mygo.Window, path string, waitForSession bool) {
 	mygo.App.Exit(0)
 }
 
-// Keep the original user-data location when upgrading the bundled viewer.
-// The bundle/display name is independent of saved connections and trust.
-func remoteDataPath() (string, error) {
-	if mygo.App.Name() == appName {
-		config, err := os.UserConfigDir()
-		if err != nil {
-			return "", err
-		}
-		legacy := filepath.Join(config, "MyVNC")
-		if info, err := os.Stat(legacy); err == nil && info.IsDir() {
-			mygo.App.SetPath(mygo.PathUserData, legacy)
-		}
-	}
-	return mygo.App.Path(mygo.PathUserData)
-}
-
 func main() {
+	mygo.App.SetName(appName)
+	if len(os.Args) > 1 && os.Args[1] == managedDesktopDeviceListSwitch {
+		os.Exit(runManagedDesktopDeviceList(os.Args[1:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == managedDesktopSwitch {
 		os.Exit(runManagedDesktopVNC(os.Args[1:]))
 	}
@@ -1770,12 +1758,20 @@ func main() {
 		log.Fatal(perfErr)
 	}
 	args, shotPath := takeShotArg(args)
+	// Diagnostic captures are independent from the real GUI.
+	if perf == nil && shotPath == "" && !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+
 	dir, err := remoteDataPath()
 	if perf != nil {
 		dir, err = os.MkdirTemp("", "myvnc-perftest") // the user's settings stay as they are
 		log.SetOutput(io.MultiWriter(os.Stderr, perf))
 	}
 	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		log.Fatal(err)
 	}
 	a := newApp(dir)
@@ -1807,7 +1803,19 @@ func main() {
 		}
 	}
 	mygo.App.SetPath(mygo.PathUserData, dir)
-	mygo.App.SetName(appName)
+	if perf == nil && shotPath == "" {
+		mygo.App.OnSecondInstance(func(_ []string, _ string) {
+			if a.win == nil {
+				return
+			}
+			if a.win.IsMinimized() {
+				a.win.Restore()
+			}
+			a.win.Show()
+			a.win.Focus()
+
+		})
+	}
 	mygo.App.WhenReady(func() {
 		if argErr != nil {
 			a.log.Error("command line", "err", argErr)

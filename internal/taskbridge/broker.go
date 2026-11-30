@@ -14,6 +14,7 @@ import (
 	_ "image/png"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -43,14 +44,22 @@ type Frame struct {
 	Height int    `json:"height"`
 }
 
+// Input 是一次任务输入。坐标为最近截图的像素；Count 为 0 或 1 表示单击，2 表示双击；
+// DX、DY 为滚轮格数（正数向右、向下）；Modifiers 为按住的 ctrl、alt、shift、meta。
 type Input struct {
-	FrameID uint64 `json:"frame_id"`
-	Kind    string `json:"kind"`
-	X       int    `json:"x,omitempty"`
-	Y       int    `json:"y,omitempty"`
-	Button  string `json:"button,omitempty"`
-	Key     string `json:"key,omitempty"`
-	Text    string `json:"text,omitempty"`
+	FrameID   uint64   `json:"frame_id"`
+	Kind      string   `json:"kind"`
+	X         int      `json:"x,omitempty"`
+	Y         int      `json:"y,omitempty"`
+	ToX       int      `json:"to_x,omitempty"`
+	ToY       int      `json:"to_y,omitempty"`
+	Button    string   `json:"button,omitempty"`
+	Count     int      `json:"count,omitempty"`
+	DX        int      `json:"dx,omitempty"`
+	DY        int      `json:"dy,omitempty"`
+	Key       string   `json:"key,omitempty"`
+	Modifiers []string `json:"modifiers,omitempty"`
+	Text      string   `json:"text,omitempty"`
 }
 
 // Driver 仅访问已绑定的标签页；Close 只释放租约，不关闭用户会话。
@@ -82,18 +91,61 @@ type result struct {
 
 var deviceID = regexp.MustCompile("^[0-9a-f]{32}$")
 
+const maxScroll = 10
+
+func validModifiers(mods []string) bool {
+	if len(mods) > 4 {
+		return false
+	}
+	for n, m := range mods {
+		if (m != "ctrl" && m != "alt" && m != "shift" && m != "meta") || slices.Contains(mods[:n], m) {
+			return false
+		}
+	}
+	return true
+}
+
+func validButton(b string, required bool) bool {
+	return b == "left" || b == "right" || b == "middle" || (!required && b == "")
+}
+
+// validInput 只检查字段组合与取值范围；画面边界由调用方按当前截图检查。
 func validInput(i Input) bool {
+	point := func(x, y int) bool { return x >= 0 && x <= 4095 && y >= 0 && y <= 4095 }
+	noKeys := i.Key == "" && i.Text == ""
+	noTarget := i.ToX == 0 && i.ToY == 0
+	noScroll := i.DX == 0 && i.DY == 0
 	switch i.Kind {
 	case "click":
-		return i.X >= 0 && i.X <= 4095 && i.Y >= 0 && i.Y <= 4095 &&
-			(i.Button == "left" || i.Button == "right" || i.Button == "middle") && i.Key == "" && i.Text == ""
+		return point(i.X, i.Y) && validButton(i.Button, true) && i.Count >= 0 && i.Count <= 2 &&
+			noKeys && noTarget && noScroll && validModifiers(i.Modifiers)
+	case "move":
+		return point(i.X, i.Y) && i.Button == "" && i.Count == 0 && noKeys && noTarget && noScroll && len(i.Modifiers) == 0
+	case "drag":
+		return point(i.X, i.Y) && point(i.ToX, i.ToY) && (i.X != i.ToX || i.Y != i.ToY) && validButton(i.Button, true) &&
+			i.Count == 0 && noKeys && noScroll && validModifiers(i.Modifiers)
+	case "scroll":
+		return point(i.X, i.Y) && i.Button == "" && i.Count == 0 && noKeys && noTarget && !noScroll &&
+			i.DX >= -maxScroll && i.DX <= maxScroll && i.DY >= -maxScroll && i.DY <= maxScroll && validModifiers(i.Modifiers)
 	case "key":
-		return i.X == 0 && i.Y == 0 && i.Button == "" && i.Text == "" && i.Key != "" && len(i.Key) <= 64 && !strings.ContainsFunc(i.Key, unicode.IsControl)
+		return i.X == 0 && i.Y == 0 && i.Button == "" && i.Count == 0 && i.Text == "" && noTarget && noScroll &&
+			i.Key != "" && len(i.Key) <= 64 && !strings.ContainsFunc(i.Key, unicode.IsControl) && validModifiers(i.Modifiers)
 	case "text":
-		return i.X == 0 && i.Y == 0 && i.Button == "" && i.Key == "" && i.Text != "" &&
-			utf8.ValidString(i.Text) && utf8.RuneCountInString(i.Text) <= 1024 && !strings.ContainsFunc(i.Text, unicode.IsControl)
+		return i.X == 0 && i.Y == 0 && i.Button == "" && i.Count == 0 && i.Key == "" && noTarget && noScroll && len(i.Modifiers) == 0 &&
+			i.Text != "" && utf8.ValidString(i.Text) && utf8.RuneCountInString(i.Text) <= 1024 && !strings.ContainsFunc(i.Text, unicode.IsControl)
 	}
 	return false
+}
+
+// inFrame 报告指针类输入的所有坐标都落在当前截图内。
+func inFrame(i Input, width, height int) bool {
+	switch i.Kind {
+	case "click", "move", "scroll":
+		return i.X < width && i.Y < height
+	case "drag":
+		return i.X < width && i.Y < height && i.ToX < width && i.ToY < height
+	}
+	return true
 }
 
 func checkedFrame(f Frame) bool {
@@ -267,8 +319,7 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 				res.Error = "input_unavailable"
 			case r.Input == nil || r.Input.FrameID != frameID || time.Since(frameAt) > 20*time.Second:
 				res.Error = "stale_frame"
-			case !validInput(*r.Input) ||
-				(r.Input.Kind == "click" && (r.Input.X >= width || r.Input.Y >= height)):
+			case !validInput(*r.Input) || !inFrame(*r.Input, width, height):
 				res.Error = "invalid_input"
 			default:
 				if driver.Input(lease, *r.Input) != nil {

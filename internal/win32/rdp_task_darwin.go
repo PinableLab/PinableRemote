@@ -9,6 +9,7 @@ package win32
 import "C"
 
 import (
+	"errors"
 	"image"
 	"unsafe"
 )
@@ -32,3 +33,10 @@ func (r *RDP) TaskCapture() image.Image {
 	}
 	return img
 }
+
+// TaskInput 在 macOS 的 FreeRDP 后端尚未实现，任务对 RDP 只读。
+func (*RDP) TaskInput(TaskInput) error { return errors.New("RDP task input is not supported on macOS") }
+
+func (*RDP) TaskInputDiag() string { return "" }
+
+func (*RDP) TaskOutputSize() (int, int) { return 0, 0 }

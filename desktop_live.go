@@ -113,7 +113,7 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 			if !ok || device.ID != b.DeviceID {
 				continue
 			}
-			if b.AllowInput && (device.Protocol != "vnc" || a.cfg.ViewOnly) {
+			if b.AllowInput && (!taskInputSupported(device.Protocol) || a.cfg.ViewOnly) {
 				break
 			}
 			if a.win.IsMinimized() {
@@ -132,7 +132,7 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 		}
 		return selection{}
 	})
-	if err != nil || sel.server == "" || (b.AllowInput && sel.vnc == nil) {
+	if err != nil || sel.server == "" || (b.AllowInput && sel.vnc == nil && sel.rdp == nil) {
 		return fail("device not available", err)
 	}
 	title, message, deny, allow := "Workflow remote desktop", "Allow this task to view the selected remote session? If disconnected, PinableRemote will connect using the saved profile. Viewing is allowed automatically in 30 seconds.", "Cancel", "Allow viewing"
@@ -200,7 +200,8 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 			t = a.newTab()
 			t.target, t.server = sel.server, sel.server
 		}
-		if !b.AllowInput && strings.HasPrefix(sel.server, "rdp://") && runtime.GOOS == "windows" {
+		// Windows 上 RDP 只能截取和操作当前显示的标签页。
+		if strings.HasPrefix(sel.server, "rdp://") && runtime.GOOS == "windows" {
 			a.activate(t)
 		}
 		if t.sess == nil && t.rdp == nil && !t.connecting && !t.rc.active {
@@ -269,7 +270,8 @@ func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, err
 			d.logged, d.wasReady = true, ready
 			d.a.log.Info("desktop live: status", "ready", ready, "rdp", d.rdp != nil, "connecting", d.tab.connecting, "error", d.tab.errText)
 		}
-		return taskbridge.Status{Connected: ready, Authenticated: ready, Screenshot: ready, Input: ready && d.input && d.vnc != nil && !d.a.cfg.ViewOnly}
+		canInput := d.vnc != nil || (d.rdp != nil && taskInputSupported("rdp"))
+		return taskbridge.Status{Connected: ready, Authenticated: ready, Screenshot: ready, Input: ready && d.input && canInput && !d.a.cfg.ViewOnly}
 	})
 }
 
@@ -294,7 +296,9 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 		img := d.rdp.TaskCapture()
 		if img == nil {
 			d.a.log.Warn("desktop live: capture empty")
+			return nil
 		}
+		d.frame = img.Bounds()
 		return img
 	})
 	if err != nil || img == nil {
@@ -315,10 +319,27 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 
 func (d *desktopLiveSession) Input(ctx context.Context, action taskbridge.Input) error {
 	ok, err := desktopMain(ctx, d.a, func() bool {
-		if !d.input || d.vnc == nil || !d.ready() || d.a.cfg.ViewOnly || d.tab.buttons != 0 || d.a.modal() || d.rotation != d.a.cfg.Orientation || d.frame != d.vnc.Shown.Bounds() {
+		if !d.input || !d.ready() || d.a.cfg.ViewOnly || d.tab.buttons != 0 || d.a.modal() || d.frame.Empty() {
 			return false
 		}
-		return d.vnc.TaskInput(ctx, action.Kind, action.X, action.Y, action.Button, action.Key, action.Text)
+		if d.vnc != nil {
+			if d.rotation != d.a.cfg.Orientation || d.frame != d.vnc.Shown.Bounds() {
+				return false
+			}
+			return d.vnc.TaskInput(ctx, viewer.TaskAction{Kind: action.Kind, X: action.X, Y: action.Y, ToX: action.ToX, ToY: action.ToY,
+				Button: action.Button, Count: action.Count, DX: action.DX, DY: action.DY, Key: action.Key, Modifiers: action.Modifiers, Text: action.Text})
+		}
+		// 与截图条件一致：标签页可见且未被遮挡；画面尺寸变化后必须重新截图。
+		if !taskInputSupported("rdp") || d.a.active != d.tab || d.a.win.IsMinimized() {
+			return false
+		}
+		if w, h := d.rdp.TaskOutputSize(); d.frame != image.Rect(0, 0, w, h) {
+			return false
+		}
+		err := d.rdp.TaskInput(win32.TaskInput{Kind: action.Kind, X: action.X, Y: action.Y, ToX: action.ToX, ToY: action.ToY,
+			Button: action.Button, Count: action.Count, DX: action.DX, DY: action.DY, Key: action.Key, Modifiers: action.Modifiers, Text: action.Text})
+		d.a.log.Info("desktop live: rdp input", "kind", action.Kind, "err", err, "diag", d.rdp.TaskInputDiag())
+		return err == nil
 	})
 	if err != nil || !ok {
 		return errDesktopLive
@@ -328,5 +349,10 @@ func (d *desktopLiveSession) Input(ctx context.Context, action taskbridge.Input)
 
 // 撤销仅释放任务的通道，标签页和远程连接仍由本地用户管理。
 func (*desktopLiveSession) Close() error { return nil }
+
+// taskInputSupported 报告任务能否向该协议的会话发送键鼠：RDP 仅在 Windows 上支持。
+func taskInputSupported(protocol string) bool {
+	return protocol == "vnc" || (protocol == "rdp" && runtime.GOOS == "windows")
+}
 
 func desktopLiveSupported() bool { return runtime.GOOS == "windows" || runtime.GOOS == "darwin" }

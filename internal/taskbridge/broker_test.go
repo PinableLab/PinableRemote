@@ -263,3 +263,39 @@ func TestEOFRevokesDuringDial(t *testing.T) {
 		t.Fatal("EOF did not cancel in-flight dial")
 	}
 }
+
+func TestValidInputCoversDesktopOperations(t *testing.T) {
+	ok := []Input{
+		{Kind: "click", X: 1, Y: 1, Button: "left"},
+		{Kind: "click", X: 1, Y: 1, Button: "right", Count: 2, Modifiers: []string{"ctrl"}},
+		{Kind: "move", X: 3, Y: 4},
+		{Kind: "drag", X: 1, Y: 1, ToX: 5, ToY: 6, Button: "left", Modifiers: []string{"shift"}},
+		{Kind: "scroll", X: 1, Y: 1, DY: -3},
+		{Kind: "key", Key: "c", Modifiers: []string{"ctrl", "shift"}},
+		{Kind: "text", Text: "你好 world"},
+	}
+	for _, i := range ok {
+		if !validInput(i) {
+			t.Errorf("rejected %+v", i)
+		}
+	}
+	bad := []Input{
+		{Kind: "click", X: 1, Y: 1},
+		{Kind: "click", X: 1, Y: 1, Button: "left", Count: 3},
+		{Kind: "move", X: 1, Y: 1, Button: "left"},
+		{Kind: "drag", X: 1, Y: 1, ToX: 1, ToY: 1, Button: "left"},
+		{Kind: "scroll", X: 1, Y: 1},
+		{Kind: "scroll", X: 1, Y: 1, DY: 11},
+		{Kind: "key", Key: "c", Modifiers: []string{"ctrl", "ctrl"}},
+		{Kind: "key", Key: "c", Modifiers: []string{"super"}},
+		{Kind: "text", Text: "x", Modifiers: []string{"ctrl"}},
+	}
+	for _, i := range bad {
+		if validInput(i) {
+			t.Errorf("accepted %+v", i)
+		}
+	}
+	if inFrame(Input{Kind: "drag", X: 1, Y: 1, ToX: 16, ToY: 1}, 16, 12) || !inFrame(Input{Kind: "drag", X: 1, Y: 1, ToX: 15, ToY: 11}, 16, 12) {
+		t.Error("drag end must stay inside the frame")
+	}
+}

@@ -44,6 +44,7 @@ func (a *app) serveDesktopLive(ctx context.Context, args desktopLiveArgs) {
 	d := net.Dialer{Timeout: 2 * time.Second}
 	c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", args.port))
 	if err != nil {
+		a.log.Warn("desktop live: callback", "err", err)
 		return
 	}
 	defer c.Close()
@@ -52,7 +53,8 @@ func (a *app) serveDesktopLive(ctx context.Context, args desktopLiveArgs) {
 		return
 	}
 	_ = c.SetWriteDeadline(time.Time{})
-	_ = taskbridge.Serve(ctx, c, a.bindDesktopLive)
+	err = taskbridge.Serve(ctx, c, a.bindDesktopLive)
+	a.log.Info("desktop live: ended", "err", err)
 }
 
 // 所有标签页访问和原生控件调用均在 UI 线程执行。
@@ -81,9 +83,20 @@ type desktopLiveSession struct {
 	input    bool
 	frame    image.Rectangle
 	rotation int
+	// logged 只用于记录就绪状态变化，避免按轮询频率刷日志。
+	logged, wasReady bool
 }
 
+// bindDesktopLive 记录每个失败环节，日志只含阶段和协议，不含地址或凭据。
 func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbridge.Driver, error) {
+	started := time.Now()
+	fail := func(stage string, err error) (taskbridge.Driver, error) {
+		a.log.Warn("desktop live: "+stage, "err", err, "input", b.AllowInput, "elapsed", time.Since(started).Round(time.Millisecond))
+		if err == nil {
+			err = errDesktopLive
+		}
+		return nil, err
+	}
 	type selection struct {
 		server, name string
 		tab          *tab
@@ -117,7 +130,7 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 		return selection{}
 	})
 	if err != nil || sel.server == "" || (b.AllowInput && sel.vnc == nil) {
-		return nil, errDesktopLive
+		return fail("device not available", err)
 	}
 	title, message, deny, allow := "Workflow remote desktop", "Allow this task to view the selected remote session? If disconnected, PinableRemote will connect using the saved profile.", "Cancel", "Allow viewing"
 	if b.AllowInput {
@@ -131,7 +144,7 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 	}
 	// 对本进程副本的命令行请求也要求本地同意，不把启动参数视为授权。
 	if !a.desktopLiveConsent.CompareAndSwap(false, true) {
-		return nil, errDesktopLive
+		return fail("consent already pending", nil)
 	}
 	chosen := make(chan bool, 1)
 	go func() {
@@ -145,12 +158,13 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return fail("consent timed out", ctx.Err())
 	case ok := <-chosen:
 		if !ok {
-			return nil, errDesktopLive
+			return fail("consent denied", nil)
 		}
 	}
+	a.log.Info("desktop live: consent allowed", "elapsed", time.Since(started).Round(time.Millisecond))
 	t, err := desktopMain(ctx, a, func() *tab {
 		if !containsDesktopServer(a.cfg.Servers, sel.server) {
 			return nil
@@ -184,7 +198,7 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 		return t
 	})
 	if err != nil || t == nil {
-		return nil, errDesktopLive
+		return fail("tab unavailable", err)
 	}
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -202,17 +216,18 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return fail("session wait", err)
 		}
 		if d != nil {
 			if d.tab == nil {
-				return nil, errDesktopLive
+				return fail("session ended before ready", nil)
 			}
+			a.log.Info("desktop live: bound", "rdp", d.rdp != nil, "elapsed", time.Since(started).Round(time.Millisecond))
 			return d, nil
 		}
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return fail("session wait timed out", ctx.Err())
 		case <-tick.C:
 		}
 	}
@@ -235,6 +250,10 @@ func (d *desktopLiveSession) ready() bool {
 func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, error) {
 	return desktopMain(ctx, d.a, func() taskbridge.Status {
 		ready := d.ready()
+		if !d.logged || ready != d.wasReady {
+			d.logged, d.wasReady = true, ready
+			d.a.log.Info("desktop live: status", "ready", ready, "rdp", d.rdp != nil, "connecting", d.tab.connecting, "error", d.tab.errText)
+		}
 		return taskbridge.Status{Connected: ready, Authenticated: ready, Screenshot: ready, Input: ready && d.input && d.vnc != nil && !d.a.cfg.ViewOnly}
 	})
 }
@@ -254,9 +273,14 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 			return src
 		}
 		if runtime.GOOS == "windows" && (d.a.active != d.tab || d.a.win.IsMinimized() || d.a.modal()) {
+			d.a.log.Warn("desktop live: capture blocked", "active", d.a.active == d.tab, "minimized", d.a.win.IsMinimized(), "modal", d.a.modal())
 			return nil
 		}
-		return d.rdp.TaskCapture()
+		img := d.rdp.TaskCapture()
+		if img == nil {
+			d.a.log.Warn("desktop live: capture empty")
+		}
+		return img
 	})
 	if err != nil || img == nil {
 		return taskbridge.Frame{}, errDesktopLive

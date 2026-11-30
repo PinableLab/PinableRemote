@@ -15,7 +15,15 @@ import (
 	"github.com/si-mods/MyVNC/viewer"
 )
 
-const managedDesktopDeviceListSwitch = "--internal-desktop-device-list-v1"
+const managedDesktopDeviceListSwitch = "--internal-desktop-device-list-v2"
+
+func inheritedPipe(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeNamedPipe != 0
+}
 
 // Both the GUI and headless helpers use the same native per-user settings,
 // independent of the launcher/executable name or Desktop's custom root.
@@ -54,31 +62,39 @@ func savedDesktopDevices(cfg viewer.Config) []desktopSavedDevice {
 	seen := map[string]bool{}
 	out := make([]desktopSavedDevice, 0, len(cfg.Servers))
 	for _, server := range cfg.Servers {
-		t, err := viewer.ParseURL(server)
-		if err != nil || seen[server] {
+		device, ok := desktopDevice(server, cfg.Computers[server].Name)
+		if !ok || seen[device.ID] {
 			continue
 		}
-		seen[server] = true
-		id := desktopRDPID(server)
-		protocol := "rdp"
-		if t.Scheme != viewer.SchemeRDP {
-			sum := sha256.Sum256([]byte("pinable-desktop-saved-vnc\x00" + server))
-			id = hex.EncodeToString(sum[:16])
-			protocol = "vnc"
-		}
-		name := strings.TrimSpace(cfg.Computers[server].Name)
-		if name == "" || len(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
-			name = t.Host
-		}
-		if name == "" || len(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
-			continue
-		}
-		out = append(out, desktopSavedDevice{ID: id, Name: name, Protocol: protocol})
-		if len(out) == 32 {
-			break
-		}
+		seen[device.ID] = true
+		out = append(out, device)
 	}
 	return out
+}
+
+func desktopRDPID(server string) string {
+	h := sha256.Sum256([]byte("pinable-desktop-rdp\x00" + server))
+	return hex.EncodeToString(h[:16])
+}
+
+func desktopDevice(server, label string) (desktopSavedDevice, bool) {
+	t, err := viewer.ParseURL(server)
+	if err != nil {
+		return desktopSavedDevice{}, false
+	}
+	id, protocol := desktopRDPID(server), "rdp"
+	if t.Scheme != viewer.SchemeRDP {
+		sum := sha256.Sum256([]byte("pinable-desktop-saved-vnc\x00" + server))
+		id, protocol = hex.EncodeToString(sum[:16]), "vnc"
+	}
+	name := strings.TrimSpace(label)
+	if name == "" || len(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
+		name = t.Host
+	}
+	if name == "" || len(name) > 120 || strings.ContainsFunc(name, unicode.IsControl) {
+		return desktopSavedDevice{}, false
+	}
+	return desktopSavedDevice{ID: id, Name: name, Protocol: protocol}, true
 }
 
 func runManagedDesktopDeviceList(args []string) int {

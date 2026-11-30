@@ -165,6 +165,7 @@ static void* pin_worker(void* arg) {
     PinState* state;
     NSTimer* timer;
     NSImage* image;
+    CGImageRef taskFrame;
     NSMutableSet<NSNumber*>* keys;
     int desktopW, desktopH;
     BOOL started;
@@ -208,7 +209,8 @@ static void* pin_worker(void* arg) {
             provider, NULL, true, kCGRenderingIntentDefault) : NULL;
         if (frame) {
             NSImage* next = [[NSImage alloc] initWithCGImage:frame size:NSMakeSize(width, height)];
-            CGImageRelease(frame);
+            if (taskFrame) CGImageRelease(taskFrame);
+            taskFrame = frame;
             if (next) { [image release]; image = next; [self setNeedsDisplay:YES]; }
         }
         if (colorSpace) CGColorSpaceRelease(colorSpace);
@@ -312,7 +314,7 @@ static const UINT16 keycodes[128] = {
     if (flag) [self key:e.keyCode down:(e.modifierFlags & flag) != 0 && ![keys containsObject:@(e.keyCode)]];
 }
 - (BOOL)resignFirstResponder { pin_rdp_release_keys(self); return YES; }
-- (void)dealloc { [tracking release]; [image release]; [keys release]; pin_unref(state); [super dealloc]; }
+- (void)dealloc { [tracking release]; [image release]; if (taskFrame) CGImageRelease(taskFrame); [keys release]; pin_unref(state); [super dealloc]; }
 @end
 
 void* pin_rdp_new(uintptr_t parent) {
@@ -392,6 +394,33 @@ void pin_rdp_close(void* p) {
     [v->timer invalidate]; [v removeFromSuperview]; [v release];
 }
 int pin_rdp_connected(void* p) { return atomic_load(&((PinRDPView*)p)->state->connected); }
+void* pin_rdp_task_frame(void* p, int* w, int* h) {
+    if (!pin_rdp_connected(p)) return NULL;
+    PinRDPView* v = p;
+    PinState* s = v->state;
+    pthread_mutex_lock(&s->mu);
+    int width = s->width, height = s->height;
+    unsigned char* output = NULL;
+    if (width > 0 && height > 0 && width <= 4096 && height <= 4096) {
+        if (s->pixels) {
+            output = malloc((size_t)width * height * 4);
+            if (output) for (int y = 0; y < height; y++)
+                memcpy(output + (size_t)y * width * 4, s->pixels + (size_t)y * s->stride, (size_t)width * 4);
+        } else if (v->taskFrame && CGImageGetWidth(v->taskFrame) == width && CGImageGetHeight(v->taskFrame) == height) {
+            CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(v->taskFrame));
+            size_t stride = CGImageGetBytesPerRow(v->taskFrame);
+            if (data && CFDataGetLength(data) >= (CFIndex)(stride * height)) {
+                output = malloc((size_t)width * height * 4);
+                if (output) for (int y = 0; y < height; y++)
+                    memcpy(output + (size_t)y * width * 4, CFDataGetBytePtr(data) + (size_t)y * stride, (size_t)width * 4);
+            }
+            if (data) CFRelease(data);
+        }
+    }
+    pthread_mutex_unlock(&s->mu);
+    *w = width; *h = height;
+    return output;
+}
 void pin_rdp_size(void* p, int* w, int* h) {
     PinState* s = ((PinRDPView*)p)->state;
     pthread_mutex_lock(&s->mu); *w = s->width; *h = s->height; pthread_mutex_unlock(&s->mu);

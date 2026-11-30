@@ -486,13 +486,18 @@ func (r *RDP) Connect(host string, port int, user, password, domain string) erro
 	adv, err := rdpGet(r.disp, "AdvancedSettings2")
 	if err == nil && adv != 0 {
 		_ = rdpPutInt(adv, "RDPPort", int32(port))
-		_ = rdpPutInt(adv, "AuthenticationLevel", 0) // no certificate prompt
+		// 证书验证失败由原生控件询问，不自动放行。
+		if err := rdpPutInt(adv, "AuthenticationLevel", 2); err != nil {
+			return err
+		}
 		_ = rdpPutBool(adv, "EnableCredSspSupport", true)
 		_ = rdpPutBool(adv, "SmartSizing", true)
-		_ = rdpPutBool(adv, "PromptForCredentials", false)
+		_ = rdpPutBool(adv, "PromptForCredentials", password == "")
 		if password != "" {
 			_ = rdpPutStr(adv, "ClearTextPassword", password)
 		}
+	} else {
+		return errors.New("win32: cannot configure RDP server authentication")
 	}
 	// DesktopWidth and DesktopHeight are the control's own properties, not
 	// AdvancedSettings': set there, they were ignored and the control took

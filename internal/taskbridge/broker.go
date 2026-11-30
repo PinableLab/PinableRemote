@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Package managedrdp implements the private, single-use Desktop RDP broker.
-// It is not an MCP server and must not be wired directly to an agent. A
-// production driver must provide authenticated RDP-session-only surfaces.
-package managedrdp
+// Package taskbridge 实现 Desktop 到 PinableRemote 的单会话租约，不直接向任务暴露。
+package taskbridge
 
 import (
 	"bufio"
@@ -15,7 +13,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -25,10 +23,7 @@ import (
 const Version = 1
 
 type Binding struct {
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	User       string `json:"user"`
-	Password   string `json:"password"`
+	DeviceID   string `json:"device_id"`
 	TTLSeconds int    `json:"ttl_seconds"`
 	AllowInput bool   `json:"allow_input,omitempty"`
 }
@@ -58,9 +53,7 @@ type Input struct {
 	Text    string `json:"text,omitempty"`
 }
 
-// Driver receives only one immutable endpoint; it must refuse any negotiated
-// redirection. There is no fallback to a machine desktop or global input. All
-// operations must honor context cancellation. Close releases the session.
+// Driver 仅访问已绑定的标签页；Close 只释放租约，不关闭用户会话。
 type Driver interface {
 	Status(context.Context) (Status, error)
 	Screenshot(context.Context) (Frame, error)
@@ -87,45 +80,7 @@ type result struct {
 	Frame  *Frame  `json:"screenshot,omitempty"`
 }
 
-func validBinding(b Binding) bool {
-	return len(b.Password) > 0 && len(b.Password) <= 4096 && !strings.ContainsRune(b.Password, 0) && validEndpoint(b)
-}
-
-// validStoredBinding is a binding whose password stays in the child's own
-// credential store: the pipe must not carry one.
-func validStoredBinding(b Binding) bool { return b.Password == "" && validEndpoint(b) }
-
-func validEndpoint(b Binding) bool {
-	if b.Port < 1 || b.Port > 65535 || b.TTLSeconds < 1 {
-		return false
-	}
-	if b.TTLSeconds > 1800 || len(b.Host) == 0 || len(b.Host) > 253 ||
-		len(b.User) == 0 || len(b.User) > 256 || strings.TrimSpace(b.User) != b.User {
-		return false
-	}
-	for _, r := range b.User {
-		if unicode.IsControl(r) {
-			return false
-		}
-	}
-	if p, err := netip.ParseAddr(b.Host); err == nil {
-		return p.IsGlobalUnicast() && !p.IsLoopback() && p.Zone() == ""
-	}
-	if strings.EqualFold(b.Host, "localhost") || strings.HasSuffix(strings.ToLower(b.Host), ".localhost") {
-		return false
-	}
-	for _, label := range strings.Split(b.Host, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, ch := range label {
-			if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-') {
-				return false
-			}
-		}
-	}
-	return true
-}
+var deviceID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 func validInput(i Input) bool {
 	switch i.Kind {
@@ -151,25 +106,14 @@ func checkedFrame(f Frame) bool {
 		(format == "jpeg" && f.MIME == "image/jpeg" || format == "png" && f.MIME == "image/png")
 }
 
-// Serve handles the private pipe; the caller must enforce an authenticated and
-// authorized Desktop launch and must never export this pipe to tasks. The first
-// and only open binds this child to a host/account; later messages cannot broaden
-// the lease. Passing the real stdin as in lets cancellation unblock a blocked
-// read. Serve owns both pipe handles, closing them on revocation. Send one
-// request at a time and keep stdin open until the last response.
-func Serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect Connect) error {
-	return serve(parent, in, out, connect, validBinding)
+// Serve 只接受保存设备 ID；连接关闭时撤销租约。
+func Serve(parent context.Context, conn io.ReadWriteCloser, connect Connect) error {
+	return serve(parent, conn, conn, connect)
 }
 
-// ServeStored is Serve for a child that reads the account's password from
-// its own credential store; the open binding must leave the password empty.
-func ServeStored(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect Connect) error {
-	return serve(parent, in, out, connect, validStoredBinding)
-}
-
-func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect Connect, valid func(Binding) bool) error {
+func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect Connect) error {
 	if connect == nil {
-		return errors.New("RDP driver unavailable")
+		return errors.New("remote session unavailable")
 	}
 	defer in.Close()
 	defer out.Close()
@@ -225,7 +169,7 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 		}
 		open = r
 	}
-	if open.Op != "open" || open.Binding == nil || open.Input != nil || !valid(*open.Binding) {
+	if open.Op != "open" || open.Binding == nil || open.Input != nil || !deviceID.MatchString(open.Binding.DeviceID) || open.Binding.TTLSeconds < 1 || open.Binding.TTLSeconds > 1800 {
 		return write(result{ID: open.ID, Error: "invalid_binding"})
 	}
 	allow := open.Binding.AllowInput
@@ -233,10 +177,9 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 	defer revoke()
 	stopClosingPipes := context.AfterFunc(lease, func() { _ = in.Close(); _ = out.Close() })
 	defer stopClosingPipes()
-	handshake, stopHandshake := context.WithTimeout(lease, 20*time.Second)
+	handshake, stopHandshake := context.WithTimeout(lease, 110*time.Second)
 	driver, err := connect(handshake, *open.Binding)
 	stopHandshake()
-	open.Binding.Password = ""
 	open.Binding = nil
 	if driver != nil {
 		defer driver.Close()
@@ -265,7 +208,7 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 			if !ok {
 				select {
 				case <-bad:
-					return errors.New("malformed RDP broker input")
+					return errors.New("malformed task bridge input")
 				default:
 					return nil
 				}
@@ -333,7 +276,7 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 				} else {
 					res.OK = true
 				}
-				width, height = 0, 0 // require a fresh RDP frame before the next action
+				width, height = 0, 0 // 下一次输入必须基于新截图。
 			}
 			if lease.Err() != nil {
 				return nil

@@ -48,10 +48,11 @@ type creds struct {
 // app is the window's state. Everything in it belongs to the main thread;
 // connections run on goroutines that reach it through post.
 type app struct {
-	dir   string // where config.json and known_hosts.json live
-	cfg   viewer.Config
-	known *viewer.KnownHosts
-	log   *slog.Logger
+	desktopLiveConsent atomic.Bool
+	dir                string // where config.json and known_hosts.json live
+	cfg                viewer.Config
+	known              *viewer.KnownHosts
+	log                *slog.Logger
 
 	// From the command line, for this run.
 	secTypes []uint32 // nil for the default
@@ -1737,14 +1738,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == managedDesktopDeviceListSwitch {
 		os.Exit(runManagedDesktopDeviceList(os.Args[1:]))
 	}
-	if len(os.Args) > 1 && os.Args[1] == managedDesktopSwitch {
-		os.Exit(runManagedDesktopVNC(os.Args[1:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == managedDesktopRDPListSwitch {
-		os.Exit(runManagedDesktopRDPList(os.Args[1:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == managedDesktopRDPSwitch {
-		os.Exit(runManagedDesktopRDP(os.Args[1:]))
+	if len(os.Args) > 1 && (strings.HasPrefix(os.Args[1], "--internal-desktop-rdp-") || strings.HasPrefix(os.Args[1], "--internal-desktop-vnc-") || os.Args[1] == "--internal-desktop-device-list-v1") {
+		os.Exit(2)
 	}
 	// Reserve the removed switch: stale external integrations must not
 	// launch the GUI, read credentials or open a connection.
@@ -1753,7 +1748,29 @@ func main() {
 		fmt.Fprintln(os.Stderr, "PinableRemote: the standalone Agent (MCP) mode has been removed.")
 		os.Exit(2)
 	}
-	perf, args, perfErr := perfArgs(os.Args[1:])
+	var liveArgs desktopLiveArgs
+	liveLaunch := len(os.Args) > 1 && os.Args[1] == desktopLiveSwitch
+	if liveLaunch {
+		// 首个进程只从继承的 stdin 读取握手密钥；单实例转发不经进程命令行。
+		if len(os.Args) != 3 || !desktopLiveSupported() || !inheritedPipe(os.Stdin) {
+			os.Exit(2)
+		}
+		var token [64]byte
+		if _, err := io.ReadFull(os.Stdin, token[:]); err != nil {
+			os.Exit(2)
+		}
+		os.Args = append(os.Args, string(token[:]))
+		var ok bool
+		liveArgs, ok = parseDesktopLive(os.Args[1:])
+		if !ok {
+			os.Exit(2)
+		}
+	}
+	argsIn := os.Args[1:]
+	if liveLaunch {
+		argsIn = nil
+	}
+	perf, args, perfErr := perfArgs(argsIn)
 	if perfErr != nil {
 		log.Fatal(perfErr)
 	}
@@ -1803,8 +1820,22 @@ func main() {
 		}
 	}
 	mygo.App.SetPath(mygo.PathUserData, dir)
+	liveCtx, stopLive := context.WithCancel(context.Background())
+	defer stopLive()
+	pendingLive := make(chan desktopLiveArgs, 1)
 	if perf == nil && shotPath == "" {
-		mygo.App.OnSecondInstance(func(_ []string, _ string) {
+		mygo.App.OnSecondInstance(func(args []string, _ string) {
+			if request, ok := parseDesktopLive(args); ok && desktopLiveSupported() {
+				if a.win != nil {
+					go a.serveDesktopLive(liveCtx, request)
+				} else {
+					select {
+					case pendingLive <- request:
+					default:
+					}
+				}
+				return
+			}
 			if a.win == nil {
 				return
 			}
@@ -1851,6 +1882,15 @@ func main() {
 			}
 		}
 		a.win, a.post = win, win.Update
+		win.OnClosed(func() { stopLive() })
+		if liveLaunch {
+			go a.serveDesktopLive(liveCtx, liveArgs)
+		}
+		select {
+		case request := <-pendingLive:
+			go a.serveDesktopLive(liveCtx, request)
+		default:
+		}
 		if shotPath != "" {
 			go takeShot(a, win, shotPath, start != "")
 		}

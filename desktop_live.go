@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"image"
+	"image/jpeg"
+	"io"
+	"net"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/si-mods/MyVNC/internal/taskbridge"
+	"github.com/si-mods/MyVNC/internal/win32"
+	"github.com/si-mods/MyVNC/viewer"
+)
+
+const desktopLiveSwitch = "--internal-desktop-live-v1"
+
+var errDesktopLive = errors.New("remote session unavailable")
+
+type desktopLiveArgs struct{ port, token string }
+
+func parseDesktopLive(args []string) (desktopLiveArgs, bool) {
+	if len(args) != 3 || args[0] != desktopLiveSwitch {
+		return desktopLiveArgs{}, false
+	}
+	port, err := strconv.Atoi(args[1])
+	token, tokenErr := hex.DecodeString(args[2])
+	if err != nil || port < 1 || port > 65535 || tokenErr != nil || len(token) != 32 {
+		return desktopLiveArgs{}, false
+	}
+	return desktopLiveArgs{strconv.Itoa(port), args[2]}, true
+}
+
+func (a *app) serveDesktopLive(ctx context.Context, args desktopLiveArgs) {
+	d := net.Dialer{Timeout: 2 * time.Second}
+	c, err := d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", args.port))
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.WriteString(c, args.token); err != nil {
+		return
+	}
+	_ = c.SetWriteDeadline(time.Time{})
+	_ = taskbridge.Serve(ctx, c, a.bindDesktopLive)
+}
+
+// 所有标签页访问和原生控件调用均在 UI 线程执行。
+func desktopMain[T any](ctx context.Context, a *app, fn func() T) (T, error) {
+	ch := make(chan T, 1)
+	a.post(func() {
+		if ctx.Err() == nil && !a.win.IsDestroyed() {
+			ch <- fn()
+		}
+	})
+	select {
+	case value := <-ch:
+		return value, ctx.Err()
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	}
+}
+
+type desktopLiveSession struct {
+	a        *app
+	tab      *tab
+	server   string
+	vnc      *viewer.Session
+	rdp      *win32.RDP
+	input    bool
+	frame    image.Rectangle
+	rotation int
+}
+
+func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbridge.Driver, error) {
+	type selection struct {
+		server, name string
+		tab          *tab
+		vnc          *viewer.Session
+		rdp          *win32.RDP
+		lang         string
+	}
+	sel, err := desktopMain(ctx, a, func() selection {
+		for _, server := range a.cfg.Servers {
+			device, ok := desktopDevice(server, a.cfg.Computers[server].Name)
+			if !ok || device.ID != b.DeviceID {
+				continue
+			}
+			if b.AllowInput && (device.Protocol != "vnc" || a.cfg.ViewOnly) {
+				break
+			}
+			if a.win.IsMinimized() {
+				a.win.Restore()
+			}
+			a.win.Show()
+			a.win.Focus()
+			s := selection{server: server, name: device.Name, lang: a.cfg.Language}
+			for _, t := range a.tabs {
+				if t.target == server {
+					s.tab, s.vnc, s.rdp = t, t.sess, t.rdp
+					break
+				}
+			}
+			return s
+		}
+		return selection{}
+	})
+	if err != nil || sel.server == "" || (b.AllowInput && sel.vnc == nil) {
+		return nil, errDesktopLive
+	}
+	title, message, deny, allow := "Workflow remote desktop", "Allow this task to view the selected remote session? If disconnected, PinableRemote will connect using the saved profile.", "Cancel", "Allow viewing"
+	if b.AllowInput {
+		message, allow = "Allow this task to send keyboard and mouse input to this session?", "Allow input"
+	}
+	if strings.HasPrefix(sel.lang, "zh") || (sel.lang == "" && strings.HasPrefix(mygo.App.Locale(), "zh")) {
+		title, message, deny, allow = "工作流远程桌面", "允许此任务查看所选远程会话？若设备未连接，PinableRemote 将使用已保存的配置连接。", "取消", "允许查看"
+		if b.AllowInput {
+			message, allow = "允许此任务向该远程会话发送键盘和鼠标输入？", "允许输入"
+		}
+	}
+	// 对本进程副本的命令行请求也要求本地同意，不把启动参数视为授权。
+	if !a.desktopLiveConsent.CompareAndSwap(false, true) {
+		return nil, errDesktopLive
+	}
+	chosen := make(chan bool, 1)
+	go func() {
+		defer a.desktopLiveConsent.Store(false)
+		if ctx.Err() != nil {
+			chosen <- false
+			return
+		}
+		result, e := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageQuestion, Title: title, Message: message + "\n\n" + sel.name, Buttons: []string{deny, allow}, DefaultButton: 0, CancelButton: 0})
+		chosen <- e == nil && result.Button == 1
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case ok := <-chosen:
+		if !ok {
+			return nil, errDesktopLive
+		}
+	}
+	t, err := desktopMain(ctx, a, func() *tab {
+		if !containsDesktopServer(a.cfg.Servers, sel.server) {
+			return nil
+		}
+		if sel.tab != nil && (!a.has(sel.tab) || sel.tab.target != sel.server || (sel.vnc != nil && sel.tab.sess != sel.vnc) || (sel.rdp != nil && sel.tab.rdp != sel.rdp)) {
+			return nil
+		}
+		t := sel.tab
+		if t == nil {
+			for _, existing := range a.tabs {
+				if existing.target == sel.server {
+					t = existing
+					break
+				}
+			}
+		}
+		if t == nil {
+			t = a.newTab()
+			t.target, t.server = sel.server, sel.server
+		}
+		if !b.AllowInput && strings.HasPrefix(sel.server, "rdp://") && runtime.GOOS == "windows" {
+			a.activate(t)
+		}
+		if t.sess == nil && t.rdp == nil && !t.connecting && !t.rc.active {
+			if b.AllowInput {
+				return nil
+			}
+			a.activate(t)
+			a.connectTo(t, sel.server, false)
+		}
+		return t
+	})
+	if err != nil || t == nil {
+		return nil, errDesktopLive
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		d, err := desktopMain(ctx, a, func() *desktopLiveSession {
+			if !a.has(t) || t.target != sel.server || (sel.vnc != nil && t.sess != sel.vnc) || (sel.rdp != nil && t.rdp != sel.rdp) {
+				return &desktopLiveSession{}
+			}
+			if t.sess != nil || t.rdp != nil {
+				return &desktopLiveSession{a: a, tab: t, server: sel.server, vnc: t.sess, rdp: t.rdp, input: b.AllowInput}
+			}
+			if !t.connecting && !t.rc.active {
+				return &desktopLiveSession{}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if d != nil {
+			if d.tab == nil {
+				return nil, errDesktopLive
+			}
+			return d, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func containsDesktopServer(servers []string, server string) bool {
+	for _, s := range servers {
+		if s == server {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *desktopLiveSession) ready() bool {
+	return d.a.has(d.tab) && d.tab.target == d.server && ((d.vnc != nil && d.tab.sess == d.vnc && d.vnc.TaskFrameReady()) ||
+		(d.rdp != nil && d.tab.rdp == d.rdp && d.rdp.TaskCaptureReady()))
+}
+
+func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, error) {
+	return desktopMain(ctx, d.a, func() taskbridge.Status {
+		ready := d.ready()
+		return taskbridge.Status{Connected: ready, Authenticated: ready, Screenshot: ready, Input: ready && d.input && d.vnc != nil && !d.a.cfg.ViewOnly}
+	})
+}
+
+func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, error) {
+	img, err := desktopMain(ctx, d.a, func() image.Image {
+		d.frame = image.Rectangle{}
+		if !d.ready() {
+			return nil
+		}
+		if d.vnc != nil {
+			src := d.vnc.CopyTaskFrame()
+			if src == nil {
+				return nil
+			}
+			d.frame, d.rotation = src.Bounds(), d.a.cfg.Orientation
+			return src
+		}
+		if runtime.GOOS == "windows" && (d.a.active != d.tab || d.a.win.IsMinimized() || d.a.modal()) {
+			return nil
+		}
+		return d.rdp.TaskCapture()
+	})
+	if err != nil || img == nil {
+		return taskbridge.Frame{}, errDesktopLive
+	}
+	var buf bytes.Buffer
+	for _, quality := range []int{80, 55, 30} {
+		buf.Reset()
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+			break
+		}
+		if buf.Len() <= 2<<20 {
+			return taskbridge.Frame{Bytes: buf.Bytes(), MIME: "image/jpeg", Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}, nil
+		}
+	}
+	return taskbridge.Frame{}, errDesktopLive
+}
+
+func (d *desktopLiveSession) Input(ctx context.Context, action taskbridge.Input) error {
+	ok, err := desktopMain(ctx, d.a, func() bool {
+		if !d.input || d.vnc == nil || !d.ready() || d.a.cfg.ViewOnly || d.tab.buttons != 0 || d.a.modal() || d.rotation != d.a.cfg.Orientation || d.frame != d.vnc.Shown.Bounds() {
+			return false
+		}
+		return d.vnc.TaskInput(ctx, action.Kind, action.X, action.Y, action.Button, action.Key, action.Text)
+	})
+	if err != nil || !ok {
+		return errDesktopLive
+	}
+	return nil
+}
+
+// 撤销仅释放任务的通道，标签页和远程连接仍由本地用户管理。
+func (*desktopLiveSession) Close() error { return nil }
+
+func desktopLiveSupported() bool { return runtime.GOOS == "windows" || runtime.GOOS == "darwin" }

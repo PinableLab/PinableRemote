@@ -26,6 +26,9 @@ const desktopLiveSwitch = "--internal-desktop-live-v1"
 
 var errDesktopLive = errors.New("remote session unavailable")
 
+// desktopLiveAutoAllow 是只读查看确认框无人操作时自动允许的等待时间，须小于 Desktop 的 90 秒握手上限。
+const desktopLiveAutoAllow = 30 * time.Second
+
 type desktopLiveArgs struct{ port, token string }
 
 func parseDesktopLive(args []string) (desktopLiveArgs, bool) {
@@ -132,12 +135,12 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 	if err != nil || sel.server == "" || (b.AllowInput && sel.vnc == nil) {
 		return fail("device not available", err)
 	}
-	title, message, deny, allow := "Workflow remote desktop", "Allow this task to view the selected remote session? If disconnected, PinableRemote will connect using the saved profile.", "Cancel", "Allow viewing"
+	title, message, deny, allow := "Workflow remote desktop", "Allow this task to view the selected remote session? If disconnected, PinableRemote will connect using the saved profile. Viewing is allowed automatically in 30 seconds.", "Cancel", "Allow viewing"
 	if b.AllowInput {
 		message, allow = "Allow this task to send keyboard and mouse input to this session?", "Allow input"
 	}
 	if strings.HasPrefix(sel.lang, "zh") || (sel.lang == "" && strings.HasPrefix(mygo.App.Locale(), "zh")) {
-		title, message, deny, allow = "工作流远程桌面", "允许此任务查看所选远程会话？若设备未连接，PinableRemote 将使用已保存的配置连接。", "取消", "允许查看"
+		title, message, deny, allow = "工作流远程桌面", "允许此任务查看所选远程会话？若设备未连接，PinableRemote 将使用已保存的配置连接。30 秒内无操作将自动允许查看。", "取消", "允许查看"
 		if b.AllowInput {
 			message, allow = "允许此任务向该远程会话发送键盘和鼠标输入？", "允许输入"
 		}
@@ -156,15 +159,27 @@ func (a *app) bindDesktopLive(ctx context.Context, b taskbridge.Binding) (taskbr
 		result, e := mygo.Dialog.Message(mygo.MessageOptions{Parent: a.win, Type: mygo.MessageQuestion, Title: title, Message: message + "\n\n" + sel.name, Buttons: []string{deny, allow}, DefaultButton: 0, CancelButton: 0})
 		chosen <- e == nil && result.Button == 1
 	}()
+	// 只读查看无人操作时自动允许；键盘鼠标输入始终需要本地点击。
+	var auto <-chan time.Time
+	if !b.AllowInput {
+		timer := time.NewTimer(desktopLiveAutoAllow)
+		defer timer.Stop()
+		auto = timer.C
+	}
 	select {
 	case <-ctx.Done():
+		win32.CloseOwnDialog(title)
 		return fail("consent timed out", ctx.Err())
+	case <-auto:
+		// 收起已失效的确认框；其后续结果被忽略。
+		win32.CloseOwnDialog(title)
+		a.log.Info("desktop live: consent auto allowed", "elapsed", time.Since(started).Round(time.Millisecond))
 	case ok := <-chosen:
 		if !ok {
 			return fail("consent denied", nil)
 		}
+		a.log.Info("desktop live: consent allowed", "elapsed", time.Since(started).Round(time.Millisecond))
 	}
-	a.log.Info("desktop live: consent allowed", "elapsed", time.Since(started).Round(time.Millisecond))
 	t, err := desktopMain(ctx, a, func() *tab {
 		if !containsDesktopServer(a.cfg.Servers, sel.server) {
 			return nil

@@ -1733,6 +1733,7 @@ func takeShot(a *app, win *mygo.Window, path string, waitForSession bool) {
 }
 
 func main() {
+	mygo.App.SetName(appName)
 	if len(os.Args) > 1 && os.Args[1] == managedDesktopDeviceListSwitch {
 		os.Exit(runManagedDesktopDeviceList(os.Args[1:]))
 	}
@@ -1757,7 +1758,6 @@ func main() {
 		log.Fatal(perfErr)
 	}
 	args, shotPath := takeShotArg(args)
-	mygo.App.SetName(appName)
 	// Diagnostic captures are independent from the real GUI.
 	if perf == nil && shotPath == "" && !mygo.App.RequestSingleInstanceLock() {
 		return

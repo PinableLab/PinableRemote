@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-package managedrdp
+package taskbridge
 
 import (
 	"bytes"
@@ -39,7 +39,7 @@ func fixture(t *testing.T) *fakeDriver {
 func launch(t *testing.T, raw string, f *fakeDriver) ([]result, string) {
 	t.Helper()
 	return exchange(t, raw, func(_ context.Context, c Binding) (Driver, error) {
-		if c.Host != "approved.example.test" || c.Port != 3389 || c.User != "tester" || c.Password != "mock-secret" {
+		if c.DeviceID != fixtureID {
 			return nil, errors.New("unexpected fixture binding")
 		}
 		return f, nil
@@ -53,7 +53,7 @@ func exchange(t *testing.T, raw string, connect Connect) ([]result, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- Serve(ctx, in, out, connect) }()
+	go func() { done <- serve(ctx, in, out, connect) }()
 	var outs []result
 	var transcript strings.Builder
 	d := json.NewDecoder(io.TeeReader(readOut, &transcript))
@@ -75,7 +75,8 @@ func exchange(t *testing.T, raw string, connect Connect) ([]result, string) {
 	return outs, transcript.String()
 }
 
-const readOnlyOpen = `{"id":1,"op":"open","binding":{"host":"approved.example.test","port":3389,"user":"tester","password":"mock-secret","ttl_seconds":900}}`
+const fixtureID = "0123456789abcdef0123456789abcdef"
+const readOnlyOpen = `{"id":1,"op":"open","binding":{"device_id":"` + fixtureID + `","ttl_seconds":900}}`
 
 func TestApprovedScopeScreenshotOnlyByDefault(t *testing.T) {
 	f := fixture(t)
@@ -154,9 +155,8 @@ func TestBrokerCannotRebind(t *testing.T) {
 }
 
 func TestInvalidFirstBindingCannotDial(t *testing.T) {
-	for _, raw := range []string{`{"id":1,"op":"screenshot"}`, strings.Replace(readOnlyOpen, `"mock-secret"`, `""`, 1),
-		strings.Replace(readOnlyOpen, "approved.example.test", "rdp://other", 1),
-		strings.Replace(readOnlyOpen, "approved.example.test", "localhost", 1),
+	for _, raw := range []string{`{"id":1,"op":"screenshot"}`,
+		strings.Replace(readOnlyOpen, fixtureID, "not-a-device-id", 1),
 		strings.Replace(readOnlyOpen, "900", "99999999", 1),
 	} {
 		n := 0
@@ -179,7 +179,7 @@ func TestBrokerCancelClosesIdleAndBlockedOutput(t *testing.T) {
 		f := fixture(t)
 		done := make(chan error, 1)
 		go func() {
-			done <- Serve(ctx, in, out, func(context.Context, Binding) (Driver, error) { close(started); return f, nil })
+			done <- serve(ctx, in, out, func(context.Context, Binding) (Driver, error) { close(started); return f, nil })
 		}()
 		if _, e := io.WriteString(writeIn, readOnlyOpen+"\n"); e != nil {
 			t.Fatal(e)
@@ -208,6 +208,25 @@ func TestBrokerCancelClosesIdleAndBlockedOutput(t *testing.T) {
 	}
 }
 
+func TestLiveBridgeRejectsConnectionDetails(t *testing.T) {
+	for _, field := range []string{"host", "port", "user", "password"} {
+		t.Run(field, func(t *testing.T) {
+			request := strings.Replace(readOnlyOpen, `"ttl_seconds":900`, `"ttl_seconds":900,"`+field+`":"unexpected"`, 1)
+			in := io.NopCloser(strings.NewReader(request + "\n"))
+			_, out := io.Pipe()
+			defer out.Close()
+			called := false
+			err := serve(t.Context(), in, out, func(context.Context, Binding) (Driver, error) {
+				called = true
+				return nil, errors.New("unexpected binding")
+			})
+			if called || err != nil {
+				t.Fatalf("connection details reached driver: called=%v, err=%v", called, err)
+			}
+		})
+	}
+}
+
 func TestBadFrameIsNotReturned(t *testing.T) {
 	f := fixture(t)
 	f.frame.Width++
@@ -224,7 +243,7 @@ func TestEOFRevokesDuringDial(t *testing.T) {
 	didStart := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(context.Background(), in, out, func(ctx context.Context, _ Binding) (Driver, error) {
+		done <- serve(context.Background(), in, out, func(ctx context.Context, _ Binding) (Driver, error) {
 			close(didStart)
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -242,16 +261,5 @@ func TestEOFRevokesDuringDial(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("EOF did not cancel in-flight dial")
-	}
-}
-
-func TestStoredBindingCarriesNoPassword(t *testing.T) {
-	b := Binding{Host: "qa.example.test", Port: 3389, User: "tester", TTLSeconds: 60}
-	if !validStoredBinding(b) || validBinding(b) {
-		t.Fatal("a stored binding has no password")
-	}
-	b.Password = "secret"
-	if validStoredBinding(b) || !validBinding(b) {
-		t.Fatal("a stored binding must not carry a password")
 	}
 }

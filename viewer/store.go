@@ -277,6 +277,22 @@ type Computer struct {
 	LocalScale bool `json:",omitempty"`
 	// RequireScreenPrivacy refuses screen sharing before the Mac confirms its privacy curtain.
 	RequireScreenPrivacy bool `json:",omitempty"`
+	// TaskAccess 是工作流任务无需逐次确认即可获得的权限：空为每次询问，
+	// TaskAccessView 允许查看，TaskAccessInput 允许查看和键鼠操作。只能由本地用户在编辑对话框中设置。
+	TaskAccess string `json:",omitempty"`
+}
+
+const (
+	TaskAccessView  = "view"
+	TaskAccessInput = "input"
+)
+
+// AllowsTask 报告这台计算机是否已预先允许任务以该模式访问。
+func (c Computer) AllowsTask(input bool) bool {
+	if input {
+		return c.TaskAccess == TaskAccessInput
+	}
+	return c.TaskAccess == TaskAccessView || c.TaskAccess == TaskAccessInput
 }
 
 // VideoDecodings are the choices of where video is decoded: the GPU when

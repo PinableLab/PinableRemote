@@ -58,3 +58,25 @@ func TestSavedDesktopDevicesIncludesBothProtocolsWithoutAccountData(t *testing.T
 		t.Fatalf("unexpected metadata: %s (%v)", body, err)
 	}
 }
+
+func TestSavedDesktopDevicesReportPreauthorizedTaskAccess(t *testing.T) {
+	const rdp, mac, ask = "rdp://192.0.2.1", "ard://mac", "rdp://192.0.2.2"
+	cfg := viewer.Config{
+		Servers: []string{rdp, mac, ask},
+		Computers: map[string]viewer.Computer{
+			rdp: {TaskAccess: viewer.TaskAccessInput}, mac: {TaskAccess: viewer.TaskAccessView}, ask: {},
+		},
+	}
+	devices := savedDesktopDevices(cfg)
+	wantRDP := viewer.TaskAccessView
+	if taskInputSupported("rdp") {
+		wantRDP = viewer.TaskAccessInput
+	}
+	if len(devices) != 3 || devices[0].TaskAccess != wantRDP || devices[1].TaskAccess != viewer.TaskAccessView || devices[2].TaskAccess != "" {
+		t.Fatalf("%+v", devices)
+	}
+	if !cfg.Computers[rdp].AllowsTask(false) || !cfg.Computers[rdp].AllowsTask(true) ||
+		!cfg.Computers[mac].AllowsTask(false) || cfg.Computers[mac].AllowsTask(true) || cfg.Computers[ask].AllowsTask(false) {
+		t.Fatal("AllowsTask mismatch")
+	}
+}

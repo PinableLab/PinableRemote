@@ -50,6 +50,7 @@ type rdpForm struct {
 	// local is the "scale the picture on this PC" switch.
 	local                bool
 	requireScreenPrivacy bool
+	taskAccess           string
 }
 
 // newRDPForm shows what is saved: width, height and scale of a computer.
@@ -102,6 +103,25 @@ func (a *app) editComputer(server string) {
 	c := a.cfg.Computers[server]
 	a.editFor, a.editForm, a.editErr, a.editOpen = server, newRDPForm(c.Width, c.Height, c.Scale, c.LocalScale), "", true
 	a.editForm.requireScreenPrivacy = c.RequireScreenPrivacy
+	a.editForm.taskAccess = c.TaskAccess
+	if !slices.Contains(taskAccessChoices(server), c.TaskAccess) {
+		a.editForm.taskAccess = ""
+	}
+}
+
+// taskAccessChoices 是编辑对话框提供的任务权限；不支持任务键鼠的连接不提供“允许查看和操作”。
+func taskAccessChoices(server string) []string {
+	choices := []string{"", viewer.TaskAccessView}
+	if t, err := viewer.ParseURL(server); err == nil && desktopLiveSupported() {
+		protocol := "vnc"
+		if t.Scheme == viewer.SchemeRDP {
+			protocol = "rdp"
+		}
+		if taskInputSupported(protocol) {
+			choices = append(choices, viewer.TaskAccessInput)
+		}
+	}
+	return choices
 }
 
 func isRDPAddress(server string) bool {
@@ -148,6 +168,20 @@ func (a *app) editView(c *ui.Context, k *colors) {
 		} else {
 			settingSwitch(c, k, locales.ScreenPrivacy(), locales.ScreenPrivacyHint(), &a.editForm.requireScreenPrivacy)
 		}
+		if desktopLiveSupported() {
+			ui.Field(c, locales.TaskAccess(), func() {
+				selectValue(c, &a.editForm.taskAccess, taskAccessChoices(a.editFor), func(v string) string {
+					switch v {
+					case viewer.TaskAccessView:
+						return locales.TaskAccessView()
+					case viewer.TaskAccessInput:
+						return locales.TaskAccessInput()
+					}
+					return locales.TaskAccessAsk()
+				})
+			})
+			ui.Text(c, locales.TaskAccessHint()).FontSize(12).TextColor(k.textFaint).Wrap()
+		}
 		if a.editErr != "" {
 			ui.Text(c, a.editErr).FontSize(12.5).TextColor(k.danger).Wrap()
 		}
@@ -175,6 +209,9 @@ func (a *app) saveEdit() {
 		c.Width, c.Height, c.Scale, c.LocalScale = w, h, scale, a.editForm.local
 	} else {
 		c.RequireScreenPrivacy = a.editForm.requireScreenPrivacy
+	}
+	if slices.Contains(taskAccessChoices(a.editFor), a.editForm.taskAccess) {
+		c.TaskAccess = a.editForm.taskAccess
 	}
 	a.cfg.Computers[a.editFor] = c
 	a.saveConfig()

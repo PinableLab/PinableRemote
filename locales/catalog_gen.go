@@ -1541,6 +1541,66 @@ func (msgs Messages) RdpPrivacyHint() string {
 	return Catalog.Format(msgs.locale, "rdpPrivacyHint", nil)
 }
 
+// TaskAccess says "Workflow tasks"
+// in the language the app shows.
+//
+// Edit dialog: what PinableAgents workflow tasks may do on this computer
+// without asking each time.
+func TaskAccess() string { return In(i18n.Locale()).TaskAccess() }
+
+// TaskAccess says "Workflow tasks"
+// in the language of msgs.
+//
+// Edit dialog: what PinableAgents workflow tasks may do on this computer
+// without asking each time.
+func (msgs Messages) TaskAccess() string {
+	return Catalog.Format(msgs.locale, "taskAccess", nil)
+}
+
+// TaskAccessAsk says "Ask every time"
+// in the language the app shows.
+func TaskAccessAsk() string { return In(i18n.Locale()).TaskAccessAsk() }
+
+// TaskAccessAsk says "Ask every time"
+// in the language of msgs.
+func (msgs Messages) TaskAccessAsk() string {
+	return Catalog.Format(msgs.locale, "taskAccessAsk", nil)
+}
+
+// TaskAccessView says "Allow viewing"
+// in the language the app shows.
+func TaskAccessView() string { return In(i18n.Locale()).TaskAccessView() }
+
+// TaskAccessView says "Allow viewing"
+// in the language of msgs.
+func (msgs Messages) TaskAccessView() string {
+	return Catalog.Format(msgs.locale, "taskAccessView", nil)
+}
+
+// TaskAccessInput says "Allow viewing and control"
+// in the language the app shows.
+func TaskAccessInput() string { return In(i18n.Locale()).TaskAccessInput() }
+
+// TaskAccessInput says "Allow viewing and control"
+// in the language of msgs.
+func (msgs Messages) TaskAccessInput() string {
+	return Catalog.Format(msgs.locale, "taskAccessInput", nil)
+}
+
+// TaskAccessHint says "With viewing or control allowed, tasks no longer show a confirmation. You can still take over or disconnect from the …"
+// in the language the app shows.
+//
+// Edit dialog: hint below the workflow task access select.
+func TaskAccessHint() string { return In(i18n.Locale()).TaskAccessHint() }
+
+// TaskAccessHint says "With viewing or control allowed, tasks no longer show a confirmation. You can still take over or disconnect from the …"
+// in the language of msgs.
+//
+// Edit dialog: hint below the workflow task access select.
+func (msgs Messages) TaskAccessHint() string {
+	return Catalog.Format(msgs.locale, "taskAccessHint", nil)
+}
+
 // ErrPrivacyUnsupported says "This VNC host does not offer verified screen privacy. For Mac, enable Remote Management with control permission. For …"
 // in the language the app shows.
 func ErrPrivacyUnsupported() string { return In(i18n.Locale()).ErrPrivacyUnsupported() }

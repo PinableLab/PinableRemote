@@ -15,7 +15,8 @@ import (
 	"github.com/si-mods/MyVNC/viewer"
 )
 
-const managedDesktopDeviceListSwitch = "--internal-desktop-device-list-v2"
+// managedDesktopDeviceListSwitch 列出保存的计算机及其预先允许的任务权限。
+const managedDesktopDeviceListSwitch = "--internal-desktop-device-list"
 
 func inheritedPipe(f *os.File) bool {
 	if f == nil {
@@ -56,6 +57,8 @@ type desktopSavedDevice struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Protocol string `json:"protocol"`
+	// TaskAccess 为空表示每次询问，view 或 input 表示已预先允许。
+	TaskAccess string `json:"task_access,omitempty"`
 }
 
 func savedDesktopDevices(cfg viewer.Config) []desktopSavedDevice {
@@ -65,6 +68,12 @@ func savedDesktopDevices(cfg viewer.Config) []desktopSavedDevice {
 		device, ok := desktopDevice(server, cfg.Computers[server].Name)
 		if !ok || seen[device.ID] {
 			continue
+		}
+		switch c := cfg.Computers[server]; {
+		case c.AllowsTask(true) && taskInputSupported(device.Protocol):
+			device.TaskAccess = viewer.TaskAccessInput
+		case c.AllowsTask(false):
+			device.TaskAccess = viewer.TaskAccessView
 		}
 		seen[device.ID] = true
 		out = append(out, device)
@@ -109,9 +118,10 @@ func runManagedDesktopDeviceList(args []string) int {
 	if err != nil {
 		return 1
 	}
+	devices := savedDesktopDevices(cfg)
 	if err := json.NewEncoder(os.Stdout).Encode(struct {
 		Devices []desktopSavedDevice `json:"devices"`
-	}{savedDesktopDevices(cfg)}); err != nil {
+	}{devices}); err != nil {
 		return 1
 	}
 	return 0

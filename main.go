@@ -1738,7 +1738,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == managedDesktopDeviceListSwitch {
 		os.Exit(runManagedDesktopDeviceList(os.Args[1:]))
 	}
-	if len(os.Args) > 1 && (strings.HasPrefix(os.Args[1], "--internal-desktop-rdp-") || strings.HasPrefix(os.Args[1], "--internal-desktop-vnc-") || os.Args[1] == "--internal-desktop-device-list-v1") {
+	if len(os.Args) > 1 && (strings.HasPrefix(os.Args[1], "--internal-desktop-rdp-") || strings.HasPrefix(os.Args[1], "--internal-desktop-vnc-")) {
 		os.Exit(2)
 	}
 	// Reserve the removed switch: stale external integrations must not

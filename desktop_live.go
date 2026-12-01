@@ -78,14 +78,18 @@ func desktopMain[T any](ctx context.Context, a *app, fn func() T) (T, error) {
 }
 
 type desktopLiveSession struct {
-	a        *app
-	tab      *tab
-	server   string
+	a      *app
+	tab    *tab
+	server string
+	// vnc、rdp 是最近一次解析到的会话；用户在 PinableRemote 中断开后重连时由 current 更新。
 	vnc      *viewer.Session
 	rdp      *win32.RDP
 	input    bool
 	frame    image.Rectangle
 	rotation int
+	// shotVNC、shotRDP 记录最近截图来自哪次连接；重连后旧帧不能用于输入。
+	shotVNC *viewer.Session
+	shotRDP *win32.RDP
 	// logged 只用于记录就绪状态变化，避免按轮询频率刷日志。
 	logged, wasReady bool
 }
@@ -221,9 +225,31 @@ func containsDesktopServer(servers []string, server string) bool {
 	return false
 }
 
+// current 找到这台计算机当前的连接。授权针对设备而不是某一次连接：用户在 PinableRemote 中
+// 断开后重连（同一标签页或新开标签页）时，任务继续使用新连接，不必重新绑定。
+// 只在 UI 线程调用。
+func (d *desktopLiveSession) current() bool {
+	pick := func(t *tab) bool {
+		if !d.a.has(t) || t.target != d.server || (t.sess == nil && t.rdp == nil) {
+			return false
+		}
+		d.tab, d.vnc, d.rdp = t, t.sess, t.rdp
+		return true
+	}
+	if d.tab != nil && pick(d.tab) {
+		return true
+	}
+	for _, t := range d.a.tabs {
+		if pick(t) {
+			return true
+		}
+	}
+	d.vnc, d.rdp = nil, nil
+	return false
+}
+
 func (d *desktopLiveSession) ready() bool {
-	return d.a.has(d.tab) && d.tab.target == d.server && ((d.vnc != nil && d.tab.sess == d.vnc && d.vnc.TaskFrameReady()) ||
-		(d.rdp != nil && d.tab.rdp == d.rdp && d.rdp.TaskCaptureReady()))
+	return d.current() && ((d.vnc != nil && d.vnc.TaskFrameReady()) || (d.rdp != nil && d.rdp.TaskCaptureReady()))
 }
 
 func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, error) {
@@ -231,7 +257,11 @@ func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, err
 		ready := d.ready()
 		if !d.logged || ready != d.wasReady {
 			d.logged, d.wasReady = true, ready
-			d.a.log.Info("desktop live: status", "ready", ready, "rdp", d.rdp != nil, "connecting", d.tab.connecting, "error", d.tab.errText)
+			connecting, errText := false, ""
+			if d.tab != nil && d.a.has(d.tab) {
+				connecting, errText = d.tab.connecting, d.tab.errText
+			}
+			d.a.log.Info("desktop live: status", "ready", ready, "rdp", d.rdp != nil, "connecting", connecting, "error", errText)
 		}
 		canInput := d.vnc != nil || (d.rdp != nil && taskInputSupported("rdp"))
 		return taskbridge.Status{Connected: ready, Authenticated: ready, Screenshot: ready, Input: ready && d.input && canInput && !d.a.cfg.ViewOnly}
@@ -240,7 +270,7 @@ func (d *desktopLiveSession) Status(ctx context.Context) (taskbridge.Status, err
 
 func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, error) {
 	img, err := desktopMain(ctx, d.a, func() image.Image {
-		d.frame = image.Rectangle{}
+		d.frame, d.shotVNC, d.shotRDP = image.Rectangle{}, nil, nil
 		if !d.ready() {
 			return nil
 		}
@@ -249,7 +279,7 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 			if src == nil {
 				return nil
 			}
-			d.frame, d.rotation = src.Bounds(), d.a.cfg.Orientation
+			d.frame, d.rotation, d.shotVNC = src.Bounds(), d.a.cfg.Orientation, d.vnc
 			return src
 		}
 		if runtime.GOOS == "windows" && (d.a.active != d.tab || d.a.win.IsMinimized() || d.a.modal()) {
@@ -261,7 +291,7 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 			d.a.log.Warn("desktop live: capture empty")
 			return nil
 		}
-		d.frame = img.Bounds()
+		d.frame, d.shotRDP = img.Bounds(), d.rdp
 		return img
 	})
 	if err != nil || img == nil {
@@ -282,7 +312,8 @@ func (d *desktopLiveSession) Screenshot(ctx context.Context) (taskbridge.Frame, 
 
 func (d *desktopLiveSession) Input(ctx context.Context, action taskbridge.Input) error {
 	ok, err := desktopMain(ctx, d.a, func() bool {
-		if !d.input || !d.ready() || d.a.cfg.ViewOnly || d.tab.buttons != 0 || d.a.modal() || d.frame.Empty() {
+		if !d.input || !d.ready() || d.a.cfg.ViewOnly || d.tab.buttons != 0 || d.a.modal() || d.frame.Empty() ||
+			d.vnc != d.shotVNC || d.rdp != d.shotRDP {
 			return false
 		}
 		if d.vnc != nil {

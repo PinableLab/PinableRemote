@@ -339,11 +339,11 @@ func (msgs Messages) Protocol() string {
 	return Catalog.Format(msgs.locale, "protocol", nil)
 }
 
-// ProtocolVNC says "VNC"
+// ProtocolVNC says "VNC (compatibility mode)"
 // in the language the app shows.
 func ProtocolVNC() string { return In(i18n.Locale()).ProtocolVNC() }
 
-// ProtocolVNC says "VNC"
+// ProtocolVNC says "VNC (compatibility mode)"
 // in the language of msgs.
 func (msgs Messages) ProtocolVNC() string {
 	return Catalog.Format(msgs.locale, "protocolVNC", nil)
@@ -359,14 +359,54 @@ func (msgs Messages) ProtocolARD() string {
 	return Catalog.Format(msgs.locale, "protocolARD", nil)
 }
 
-// ProtocolRDP says "Remote Desktop"
+// ProtocolRDP says "Windows Remote Desktop (RDP)"
 // in the language the app shows.
 func ProtocolRDP() string { return In(i18n.Locale()).ProtocolRDP() }
 
-// ProtocolRDP says "Remote Desktop"
+// ProtocolRDP says "Windows Remote Desktop (RDP)"
 // in the language of msgs.
 func (msgs Messages) ProtocolRDP() string {
 	return Catalog.Format(msgs.locale, "protocolRDP", nil)
+}
+
+// ProtocolARDHelp says "Built into macOS. Enable Remote Management or Screen Sharing for the account on the Mac; no separate server app is ne…"
+// in the language the app shows.
+func ProtocolARDHelp() string { return In(i18n.Locale()).ProtocolARDHelp() }
+
+// ProtocolARDHelp says "Built into macOS. Enable Remote Management or Screen Sharing for the account on the Mac; no separate server app is ne…"
+// in the language of msgs.
+func (msgs Messages) ProtocolARDHelp() string {
+	return Catalog.Format(msgs.locale, "protocolARDHelp", nil)
+}
+
+// ProtocolRDPHelp says "Built into supported Windows editions. Enable Remote Desktop for the account on the remote PC; no separate server app…"
+// in the language the app shows.
+func ProtocolRDPHelp() string { return In(i18n.Locale()).ProtocolRDPHelp() }
+
+// ProtocolRDPHelp says "Built into supported Windows editions. Enable Remote Desktop for the account on the remote PC; no separate server app…"
+// in the language of msgs.
+func (msgs Messages) ProtocolRDPHelp() string {
+	return Catalog.Format(msgs.locale, "protocolRDPHelp", nil)
+}
+
+// ProtocolVNCHelp says "Use a compatible VNC server on the remote computer. Enable its VNC service and use the credentials it requires."
+// in the language the app shows.
+func ProtocolVNCHelp() string { return In(i18n.Locale()).ProtocolVNCHelp() }
+
+// ProtocolVNCHelp says "Use a compatible VNC server on the remote computer. Enable its VNC service and use the credentials it requires."
+// in the language of msgs.
+func (msgs Messages) ProtocolVNCHelp() string {
+	return Catalog.Format(msgs.locale, "protocolVNCHelp", nil)
+}
+
+// ArdRememberHelp says "This saves the connection password only. If macOS displays its lock or sign-in screen after connecting, unlock or sig…"
+// in the language the app shows.
+func ArdRememberHelp() string { return In(i18n.Locale()).ArdRememberHelp() }
+
+// ArdRememberHelp says "This saves the connection password only. If macOS displays its lock or sign-in screen after connecting, unlock or sig…"
+// in the language of msgs.
+func (msgs Messages) ArdRememberHelp() string {
+	return Catalog.Format(msgs.locale, "ardRememberHelp", nil)
 }
 
 // Username says "Username"

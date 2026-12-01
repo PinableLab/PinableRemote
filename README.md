@@ -71,6 +71,11 @@ platforms; RDP is Windows-only.
 
 ## Usage
 
+Apple Remote Desktop and Windows Remote Desktop (RDP) use the host OS's built-in service. The host must enable the relevant service and permit the account, but does not need a separate server app. VNC is the compatibility option and requires an enabled, compatible VNC service on the remote computer.
+
+Remember password saves the connection credential only. If macOS displays a lock or sign-in screen after the remote connection is established, unlock or sign in on the remote screen.
+
+
 - Launch `MyVNC.exe`, add a computer — pick VNC, Apple Remote Desktop or
   Remote Desktop, then type the address — and click its card. The port is the
   protocol's own unless the address names one (`rdp://host:3399`).

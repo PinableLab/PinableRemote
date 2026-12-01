@@ -28,6 +28,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/si-mods/MyVNC/internal/mf"
+	"github.com/si-mods/MyVNC/locales"
 	"github.com/si-mods/MyVNC/rfb"
 	"github.com/si-mods/MyVNC/rfb/ard"
 	"github.com/si-mods/MyVNC/viewer"
@@ -778,10 +779,10 @@ func TestAddComputerProtocol(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.typeInto("Server", "192.0.2.20")
-	if err := a.tt.Click("VNC"); err != nil { // the select's trigger
+	if err := a.tt.Click("VNC (compatibility mode)"); err != nil { // the select's trigger
 		t.Fatal(err)
 	}
-	if err := a.tt.Click("Remote Desktop"); err != nil {
+	if err := a.tt.Click("Windows Remote Desktop (RDP)"); err != nil {
 		t.Fatalf("%v; texts %q", err, a.tt.Texts())
 	}
 	if a.proto != viewer.SchemeRDP {
@@ -794,6 +795,48 @@ func TestAddComputerProtocol(t *testing.T) {
 	}
 	if !a.addOpen || !strings.Contains(a.errText, "invalid host") {
 		t.Errorf("open %v, error %q", a.addOpen, a.errText)
+	}
+}
+
+func TestAddComputerProtocolHelpAndOrder(t *testing.T) {
+	want := []viewer.Scheme{viewer.SchemeARD, viewer.SchemeRDP, viewer.SchemeVNC}
+	if !slices.Equal(addProtocols, want) {
+		t.Fatalf("protocol order: %v", addProtocols)
+	}
+	for _, tag := range []string{"en", "zh-Hans"} {
+		t.Run(tag, func(t *testing.T) {
+			a := newTestApp(t)
+			inLocale(t, a, tag)
+			a.addOpen, a.proto = true, viewer.SchemeVNC
+			a.tt.Frame()
+			has := func(text string) {
+				t.Helper()
+				if !a.tt.HasText(text) {
+					t.Fatalf("missing %q; got %q", text, a.tt.Texts())
+				}
+			}
+			has(locales.ProtocolVNCHelp())
+			if a.tt.HasText(locales.ArdRememberHelp()) {
+				t.Fatal("macOS sign-in note is shown for VNC")
+			}
+			if err := a.tt.Click(locales.ProtocolVNC()); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.tt.Click(locales.ProtocolARD()); err != nil {
+				t.Fatal(err)
+			}
+			a.tt.Frame()
+			has(locales.ProtocolARDHelp())
+			has(locales.ArdRememberHelp())
+			// A pasted rdp:// URL overrides the dropdown for both connection
+			// and help; typing the address does not connect or use a password.
+			a.server = "rdp://pc.example:3390"
+			a.tt.Frame()
+			has(locales.ProtocolRDPHelp())
+			if a.tt.HasText(locales.ArdRememberHelp()) {
+				t.Fatal("wrong note on typed RDP address")
+			}
+		})
 	}
 }
 

@@ -103,3 +103,31 @@ func TestPlanRDPRejectsUnknown(t *testing.T) {
 		t.Fatal("letter scan codes wrong")
 	}
 }
+
+func TestRDPKeyBatchesRespectSendKeysLimit(t *testing.T) {
+	// "Installers" 含一个大写字母，共 22 个事件，超过 SendKeys 单次 20 个的上限。
+	plan := msgs(t, TaskInput{Kind: "text", Text: "Installers"}, 0, 0, 0, 0)
+	var keys []rdpKeyEvent
+	for _, m := range plan {
+		keys = append(keys, *m.key)
+	}
+	batches := rdpKeyBatches(keys)
+	var joined []rdpKeyEvent
+	for _, b := range batches {
+		if len(b) == 0 || len(b) > rdpSendKeysMax {
+			t.Fatalf("batch size %d", len(b))
+		}
+		joined = append(joined, b...)
+	}
+	if len(batches) != 2 || len(joined) != len(keys) {
+		t.Fatalf("batches=%d events=%d want 2/%d", len(batches), len(joined), len(keys))
+	}
+	for i := range keys {
+		if joined[i] != keys[i] {
+			t.Fatalf("event %d reordered", i)
+		}
+	}
+	if rdpKeyBatches(nil) != nil {
+		t.Fatal("empty input must yield no batches")
+	}
+}

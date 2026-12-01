@@ -225,8 +225,12 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 		return write(result{ID: open.ID, Error: "invalid_binding"})
 	}
 	allow := open.Binding.AllowInput
-	lease, revoke := context.WithTimeout(ctx, time.Duration(open.Binding.TTLSeconds)*time.Second)
+	// 租约是空闲上限：Desktop 发送 renew 时从当时起重新计满 TTL。
+	ttl := time.Duration(open.Binding.TTLSeconds) * time.Second
+	lease, revoke := context.WithCancel(ctx)
 	defer revoke()
+	expiry := time.AfterFunc(ttl, revoke)
+	defer expiry.Stop()
 	stopClosingPipes := context.AfterFunc(lease, func() { _ = in.Close(); _ = out.Close() })
 	defer stopClosingPipes()
 	handshake, stopHandshake := context.WithTimeout(lease, 110*time.Second)
@@ -276,6 +280,17 @@ func serve(parent context.Context, in io.ReadCloser, out io.WriteCloser, connect
 			if r.Op == "disconnect" && r.Input == nil {
 				res.OK = true
 				return write(res)
+			}
+			if r.Op == "renew" && r.Input == nil {
+				if !expiry.Stop() {
+					return nil // 租约已到期。
+				}
+				expiry.Reset(ttl)
+				res.OK = true
+				if err := write(res); err != nil {
+					return err
+				}
+				continue
 			}
 			if (r.Op != "status" && r.Op != "screenshot" && r.Op != "input") || (r.Op != "input" && r.Input != nil) {
 				res.Error = "operation_unavailable"

@@ -71,21 +71,23 @@ func (r *RDP) sendKeys(keys []rdpKeyEvent) error {
 	}
 	nvt := (*[32]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(ns))))
 	defer syscall.SyscallN(nvt[2], ns) // Release
-	ups := make([]int16, len(keys))    // VARIANT_BOOL
-	data := make([]int32, len(keys))
-	for i, k := range keys {
-		if k.up {
-			ups[i] = -1
-		}
-		data[i] = int32(k.scan)
-		if k.ext {
-			data[i] |= 0x100
-		}
-	}
 	r.Focus()
-	hr, _, _ = syscall.SyscallN(nvt[rdpSendKeysSlot], ns, uintptr(len(keys)), uintptr(unsafe.Pointer(&ups[0])), uintptr(unsafe.Pointer(&data[0])))
-	if int32(hr) < 0 {
-		return fmt.Errorf("SendKeys: %#x", uint32(hr))
+	for _, batch := range rdpKeyBatches(keys) {
+		ups := make([]int16, len(batch)) // VARIANT_BOOL
+		data := make([]int32, len(batch))
+		for i, k := range batch {
+			if k.up {
+				ups[i] = -1
+			}
+			data[i] = int32(k.scan)
+			if k.ext {
+				data[i] |= 0x100
+			}
+		}
+		hr, _, _ = syscall.SyscallN(nvt[rdpSendKeysSlot], ns, uintptr(len(batch)), uintptr(unsafe.Pointer(&ups[0])), uintptr(unsafe.Pointer(&data[0])))
+		if int32(hr) < 0 {
+			return fmt.Errorf("SendKeys: %#x", uint32(hr))
+		}
 	}
 	return nil
 }

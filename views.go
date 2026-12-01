@@ -471,8 +471,11 @@ func (a *app) addView(c *ui.Context, k *colors) {
 	dialog(c, k, &a.addOpen, locales.AddComputer(), 420, func() {
 		ui.Text(c, locales.AddComputer()).FontSize(18).FontWeight(700).TextColor(k.text)
 		submit := false
+		protocol := a.proto
 		ui.Field(c, locales.Protocol(), func() {
-			selectValue(c, &a.proto, addProtocols, protocolName)
+			selectOf(c, &a.proto, addProtocols, protocolName).Width(245)
+			protocol = describedProtocol(a.proto, a.server)
+			connectionHelp(c, k, protocolHelp(protocol))
 		})
 		ui.Field(c, locales.Server(), func() {
 			submit = ui.TextInput(c, &a.server).Placeholder(locales.ServerPlaceholder()).AutoFocus().Submitted() || submit
@@ -489,6 +492,9 @@ func (a *app) addView(c *ui.Context, k *colors) {
 			}
 			a.credRows = nil
 			a.saveConfig()
+		}
+		if protocol == viewer.SchemeARD {
+			connectionHelp(c, k, locales.ArdRememberHelp())
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
 			if ui.Button(c, locales.Cancel()).Clicked() {
@@ -517,7 +523,32 @@ func (a *app) addView(c *ui.Context, k *colors) {
 }
 
 // addProtocols are the protocols the Add computer dialog offers, in order.
-var addProtocols = []viewer.Scheme{viewer.SchemeVNC, viewer.SchemeARD, viewer.SchemeRDP}
+var addProtocols = []viewer.Scheme{viewer.SchemeARD, viewer.SchemeRDP, viewer.SchemeVNC}
+
+// describedProtocol follows the same pasted-scheme precedence as Connect.
+func describedProtocol(selected viewer.Scheme, address string) viewer.Scheme {
+	if addr := strings.TrimSpace(address); strings.Contains(addr, "://") {
+		if target, err := viewer.ParseURL(addr); err == nil {
+			return target.Scheme
+		}
+	}
+	return selected
+}
+
+func protocolHelp(scheme viewer.Scheme) string {
+	switch scheme {
+	case viewer.SchemeARD:
+		return locales.ProtocolARDHelp()
+	case viewer.SchemeRDP:
+		return locales.ProtocolRDPHelp()
+	default:
+		return locales.ProtocolVNCHelp()
+	}
+}
+
+func connectionHelp(c *ui.Context, k *colors, text string) {
+	ui.Text(c, text).FontSize(12).TextColor(k.textMuted).FillWidth().MinWidth(0)
+}
 
 // protocolName names a protocol for people.
 func protocolName(s viewer.Scheme) string {

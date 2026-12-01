@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -297,5 +298,71 @@ func TestValidInputCoversDesktopOperations(t *testing.T) {
 	}
 	if inFrame(Input{Kind: "drag", X: 1, Y: 1, ToX: 16, ToY: 1}, 16, 12) || !inFrame(Input{Kind: "drag", X: 1, Y: 1, ToX: 15, ToY: 11}, 16, 12) {
 		t.Error("drag end must stay inside the frame")
+	}
+}
+
+// leaseSession 逐行发送请求，供需要在请求之间等待的租约测试使用。
+func leaseSession(t *testing.T, f *fakeDriver) (send func(string) (result, error), finish func()) {
+	t.Helper()
+	in, writeIn := io.Pipe()
+	readOut, out := io.Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, in, out, func(context.Context, Binding) (Driver, error) { return f, nil }) }()
+	d := json.NewDecoder(readOut)
+	send = func(line string) (result, error) {
+		if _, err := io.WriteString(writeIn, line+"\n"); err != nil {
+			return result{}, err
+		}
+		var r result
+		err := d.Decode(&r)
+		return r, err
+	}
+	finish = func() {
+		_ = writeIn.Close()
+		<-done
+		_ = readOut.Close()
+		cancel()
+	}
+	return send, finish
+}
+
+const shortLeaseOpen = `{"id":1,"op":"open","binding":{"device_id":"` + fixtureID + `","ttl_seconds":1}}`
+
+func TestRenewExtendsIdleLease(t *testing.T) {
+	send, finish := leaseSession(t, fixture(t))
+	defer finish()
+	if r, err := send(shortLeaseOpen); err != nil || !r.OK {
+		t.Fatalf("open: %+v %v", r, err)
+	}
+	for id := 2; id <= 3; id++ {
+		time.Sleep(700 * time.Millisecond)
+		if r, err := send(fmt.Sprintf(`{"id":%d,"op":"renew"}`, id)); err != nil || !r.OK {
+			t.Fatalf("renew %d: %+v %v", id, r, err)
+		}
+	}
+	// 距 open 已超过 1.4 秒，未续期时租约早已到期。
+	time.Sleep(700 * time.Millisecond)
+	if r, err := send(`{"id":4,"op":"status"}`); err != nil || !r.OK {
+		t.Fatalf("status after renew: %+v %v", r, err)
+	}
+}
+
+func TestLeaseExpiresWithoutRenew(t *testing.T) {
+	send, finish := leaseSession(t, fixture(t))
+	defer finish()
+	if r, err := send(shortLeaseOpen); err != nil || !r.OK {
+		t.Fatalf("open: %+v %v", r, err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if r, err := send(`{"id":2,"op":"status"}`); err == nil {
+		t.Fatalf("expired lease answered: %+v", r)
+	}
+}
+
+func TestRenewRejectsInputPayload(t *testing.T) {
+	out, raw := launch(t, readOnlyOpen+"\n"+`{"id":2,"op":"renew","input":{"kind":"key","key":"a"}}`, fixture(t))
+	if len(out) != 2 || out[1].OK || out[1].Error != "operation_unavailable" {
+		t.Fatalf("unexpected response: %s", raw)
 	}
 }

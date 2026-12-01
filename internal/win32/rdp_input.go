@@ -90,6 +90,20 @@ type rdpKeyEvent struct {
 	ext, up bool
 }
 
+// rdpSendKeysMax 是控件 SendKeys 单次调用接受的最多按键事件数，超出时返回 E_INVALIDARG。
+const rdpSendKeysMax = 20
+
+// rdpKeyBatches 按 SendKeys 的上限把按键事件切成连续的批次，保持原有顺序。
+func rdpKeyBatches(keys []rdpKeyEvent) [][]rdpKeyEvent {
+	var out [][]rdpKeyEvent
+	for len(keys) > 0 {
+		n := min(len(keys), rdpSendKeysMax)
+		out = append(out, keys[:n])
+		keys = keys[n:]
+	}
+	return out
+}
+
 // rdpMsg 是一步输入：键盘事件经 SendKeys 发送，其余为投递到 RDP 输入窗口的鼠标消息。
 type rdpMsg struct {
 	msg            uint32

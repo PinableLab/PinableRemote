@@ -114,3 +114,20 @@ func TestLocalDesktop(t *testing.T) {
 		}
 	}
 }
+
+func TestRDPWindowScaleUsesViewerSettings(t *testing.T) {
+	for _, tc := range []struct {
+		mode    string
+		zoom    int
+		fit     bool
+		percent int32
+	}{
+		{"", 150, true, 100}, {"Fit", 150, true, 100},
+		{"1:1", 150, false, 100}, {"Zoom", 150, false, 150},
+		{"Zoom", 20, false, 50}, {"Zoom", 300, false, 200},
+	} {
+		if fit, pct := rdpWindowScale(tc.mode, tc.zoom); fit != tc.fit || pct != tc.percent {
+			t.Errorf("%s %d: got fit=%t, zoom=%d; want fit=%t, zoom=%d", tc.mode, tc.zoom, fit, pct, tc.fit, tc.percent)
+		}
+	}
+}

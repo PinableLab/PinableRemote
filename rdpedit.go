@@ -218,6 +218,19 @@ func (a *app) saveEdit() {
 	a.editOpen = false
 }
 
+// rdpWindowScale maps the shared presentation settings without changing
+// the saved remote resolution or desktop DPI.
+func rdpWindowScale(mode string, zoom int) (fit bool, percent int32) {
+	switch mode {
+	case "1:1":
+		return false, 100
+	case "Zoom":
+		return false, int32(min(max(zoom, 50), 200))
+	default:
+		return true, 100
+	}
+}
+
 // localScale is the scale percent this PC applies to the picture of t: the
 // computer's own, or the DPI of the window.
 func (t *tab) localScale(r *win32.RDP) int32 {

@@ -239,6 +239,7 @@ func (a *app) rdpView(c *ui.Context, t *tab) {
 		}
 		top := a.rdpTop(full)
 		t.rdp.Fit(0, top, w, h-top)
+		a.applyRDPWindowScaling(t)
 		t.rdp.Show(true)
 		t.rdp.Raise()
 		if t.rdpAside {

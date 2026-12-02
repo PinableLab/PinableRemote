@@ -94,12 +94,11 @@ func (r *RDP) RemoteSize() (int32, int32) {
 }
 
 // 当前基线使用固定远程尺寸，本地视图缩放；不假报动态分辨率已生效。
-func (r *RDP) ResizeRemoteNow(w, h, scale int32) (bool, error) { return false, nil }
-func (r *RDP) SetDesktop(w, h int32)                           { r.width, r.height = w, h }
-func (r *RDP) DPIPercent() int32                               { return 100 }
-func (r *RDP) Scale() int32                                    { return 100 }
-func (r *RDP) SetZoom(percent int32) error                     { return nil }
-func (r *RDP) SetSmartSizing(on bool) error                    { return nil }
+func (r *RDP) ResizeRemoteNow(w, h, scale int32) (bool, error)  { return false, nil }
+func (r *RDP) SetDesktop(w, h int32)                            { r.width, r.height = w, h }
+func (r *RDP) DPIPercent() int32                                { return 100 }
+func (r *RDP) Scale() int32                                     { return 100 }
+func (r *RDP) ApplyWindowScaling(fit bool, percent int32) error { return nil }
 
 // TrustCertificate 设置已信任证书的 SHA256 指纹，须在 Connect 前调用。
 func (r *RDP) TrustCertificate(fingerprint string) {

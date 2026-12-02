@@ -67,7 +67,6 @@ type tab struct {
 	// percent (0: follow this PC), read at connect.
 	rdpFixW, rdpFixH, rdpScale int32
 	rdpLocal                   bool // this PC scales the picture; see localDesktop
-	rdpZoomed                  bool // the control zooms the picture for rdpLocal
 	rdpAside                   bool // hidden while a window dialog shows
 
 	// Prompts of the connection goroutine.

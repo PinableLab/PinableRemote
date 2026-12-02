@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -366,6 +367,8 @@ type RDP struct {
 	appliedScale       int32 // the scale asked for last; 0 follows the window's DPI
 	scale              int32 // desktop scale factor last sent, percent
 	fixedW, fixedH     int32 // desktop size for Connect; 0 takes the window's
+	windowScaling      rdpWindowScaling
+	windowScaleRetryAt time.Time
 }
 
 // NewRDP creates the control in a child window of parent, at the given
@@ -491,7 +494,13 @@ func (r *RDP) Connect(host string, port int, user, password, domain string) erro
 			return err
 		}
 		_ = rdpPutBool(adv, "EnableCredSspSupport", true)
-		_ = rdpPutBool(adv, "SmartSizing", true)
+		r.windowScaling = rdpWindowScaling{zoom: 100}
+		if err := rdpPutBool(adv, "SmartSizing", true); err == nil {
+			r.windowScaling.smart, r.windowScaling.smartKnown = true, true
+		}
+		// Enable scaling both up and down. This property is best-effort on
+		// older mstscax versions and must be set before Connect.
+		_ = r.setExtendedProperty("EnableZoom", rdpVariant{vt: rdpVTBOOL, val: 0xffff})
 		_ = rdpPutBool(adv, "PromptForCredentials", password == "")
 		if password != "" {
 			_ = rdpPutStr(adv, "ClearTextPassword", password)
@@ -612,10 +621,14 @@ func (r *RDP) DPIPercent() int32 {
 // Scale is the desktop scale factor last sent, in percent; 0 before.
 func (r *RDP) Scale() int32 { return r.scale }
 
-// SetZoom zooms the remote desktop by percent on this side, as the Zoom
+// setZoom zooms the remote desktop by percent on this side, as the Zoom
 // entries of mstsc's window menu do: for servers that ignore the desktop
 // scale factor. 100 turns it off.
-func (r *RDP) SetZoom(percent int32) error {
+func (r *RDP) setZoom(percent int32) error {
+	return r.setExtendedProperty("ZoomLevel", rdpVariant{vt: rdpVTUI4, val: uintptr(percent)})
+}
+
+func (r *RDP) setExtendedProperty(property string, v rdpVariant) error {
 	if r.disp == 0 {
 		return errors.New("win32: RDP control not created")
 	}
@@ -627,20 +640,19 @@ func (r *RDP) SetZoom(percent int32) error {
 	}
 	evt := (*[5]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(ext))))
 	defer syscall.SyscallN(evt[2], ext) // Release
-	name := rdpBSTR("ZoomLevel")
+	name := rdpBSTR(property)
 	defer procSysFreeStr.Call(name)
-	v := rdpVariant{vt: rdpVTUI4, val: uintptr(percent)}
 	hr, _, _ = syscall.SyscallN(evt[3], ext, name, uintptr(unsafe.Pointer(&v))) // put_Property
 	if err := rdpHR(hr); err != nil {
-		return fmt.Errorf("win32: RDP ZoomLevel: %w", err)
+		return fmt.Errorf("win32: RDP %s: %w", property, err)
 	}
 	return nil
 }
 
-// SetSmartSizing turns scaling of the remote desktop to the control's size
+// setSmartSizing turns scaling of the remote desktop to the control's size
 // on or off. The control applies it at its next resize, so the control is
 // resized by a pixel and back.
-func (r *RDP) SetSmartSizing(on bool) error {
+func (r *RDP) setSmartSizing(on bool) error {
 	if r.disp == 0 {
 		return errors.New("win32: RDP control not created")
 	}
@@ -651,6 +663,8 @@ func (r *RDP) SetSmartSizing(on bool) error {
 	if adv == 0 {
 		return errors.New("win32: RDP AdvancedSettings2 missing")
 	}
+	vt := (*[3]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(adv))))
+	defer syscall.SyscallN(vt[2], adv) // Release the IDispatch returned by the property.
 	if err := rdpPutBool(adv, "SmartSizing", on); err != nil {
 		return err
 	}
@@ -663,6 +677,19 @@ func (r *RDP) SetSmartSizing(on bool) error {
 		}
 	}
 	return nil
+}
+
+// ApplyWindowScaling is idempotent; the host renders many times during
+// a resize. Throttle failed writes without delaying the initial choice.
+func (r *RDP) ApplyWindowScaling(fit bool, percent int32) error {
+	if r.windowScaling.matches(fit, percent) || time.Now().Before(r.windowScaleRetryAt) || !r.Connected() {
+		return nil
+	}
+	err := r.windowScaling.apply(r, fit, percent)
+	if err != nil {
+		r.windowScaleRetryAt = time.Now().Add(time.Second)
+	}
+	return err
 }
 
 // Raise puts the host above the app's drawing surface. mygo re-raises its

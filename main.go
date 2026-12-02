@@ -1404,7 +1404,7 @@ func (a *app) connectRDP(t *tab, target viewer.Target, server string) {
 	// A fixed size and scale of the computer, kept for the whole session.
 	c := a.cfg.Computers[server]
 	t.rdpFixW, t.rdpFixH, t.rdpScale = int32(c.Width), int32(c.Height), int32(c.Scale)
-	t.rdpLocal, t.rdpZoomed = c.LocalScale, false
+	t.rdpLocal = c.LocalScale
 	if t.rdpLocal && (t.rdpFixW <= 0 || t.rdpFixH <= 0) {
 		// The control is created with the size of the window at 100%.
 		fw, fh := localDesktop(w, h-top, t.localScale(r))
@@ -1463,10 +1463,10 @@ func (a *app) armRDPResize(t *tab, d time.Duration, tries int) {
 	if t.rdpResize != nil {
 		t.rdpResize.Stop()
 	}
+	r := t.rdp
 	t.rdpResize = time.AfterFunc(d, func() {
 		mygo.RunOnMain(func() {
-			r := t.rdp
-			if r == nil {
+			if r == nil || t.rdp != r {
 				return
 			}
 			w, h := t.rdpW, t.rdpH
@@ -1486,28 +1486,24 @@ func (a *app) armRDPResize(t *tab, d time.Duration, tries int) {
 				rw, rh := r.RemoteSize()
 				a.log.Info("RDP resize", "width", w, "height", h, "scale", r.Scale(), "fixed", fixed,
 					"localScale", t.rdpLocal, "remoteWidth", rw, "remoteHeight", rh, "err", err)
-				if fixed && !t.rdpLocal {
-					// A fixed desktop larger than the window is scaled
-					// down to it; smart sizing never scales up.
-					if err := r.SetSmartSizing(true); err != nil {
-						a.log.Warn("RDP smart sizing", "err", err)
-					}
-				}
 			}
-			if t.rdpLocal && !t.rdpZoomed && r.Connected() {
-				// The control zooms the smaller desktop up to the window,
-				// as mstsc's Zoom menu: smart sizing only scales down.
-				z := t.localScale(r)
-				_ = r.SetSmartSizing(false)
-				zerr := r.SetZoom(z)
-				t.rdpZoomed = zerr == nil
-				a.log.Info("RDP zoom", "percent", z, "err", zerr)
-			}
-			if (fixed || t.rdpLocal || t.rdpScale > 0) && (err != nil || !applied && !r.Connected() || t.rdpLocal && !t.rdpZoomed) && tries < 120 {
+			a.applyRDPWindowScaling(t)
+			if (!r.Connected() || err != nil && (fixed || t.rdpLocal || t.rdpScale > 0)) && tries < 120 {
 				a.armRDPResize(t, time.Second, tries+1)
 			}
 		})
 	})
+}
+
+// Window scaling is a local presentation setting, not the remote desktop's DPI.
+func (a *app) applyRDPWindowScaling(t *tab) {
+	if t.rdp == nil {
+		return
+	}
+	fit, percent := rdpWindowScale(a.cfg.Scaling, a.cfg.Zoom)
+	if err := t.rdp.ApplyWindowScaling(fit, percent); err != nil {
+		a.log.Warn("RDP window scaling", "fit", fit, "percent", percent, "err", err)
+	}
 }
 
 func (a *app) disconnectRDP(t *tab) {

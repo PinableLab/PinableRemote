@@ -73,10 +73,13 @@ jobs:
           if (-not $env:WINDOWS_CERTIFICATE) { Write-Host "No WINDOWS_CERTIFICATE secret; building unsigned."; exit 0 }
           $pfx = Join-Path $env:RUNNER_TEMP 'code-signing.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
-          $cfg = Get-Content mygo.json -Raw | ConvertFrom-Json
+          $cfg = Get-Content mygo.json -Raw -Encoding UTF8 | ConvertFrom-Json
           $cfg | Add-Member -NotePropertyName windows -NotePropertyValue ([pscustomobject]@{ certificate = $pfx }) -Force
-          $cfg | ConvertTo-Json -Depth 10 | Set-Content mygo.json -Encoding utf8
+          [IO.File]::WriteAllText((Join-Path $PWD.Path "mygo.json"), ($cfg | ConvertTo-Json -Depth 10))
           Add-Content -Path $env:GITHUB_OUTPUT -Value 'signed=true' -Encoding ascii
+
+      - name: Verify tracked Windows executable resources
+        run: go run ./tools/winbrand -check
 
       - name: Build
         run: go tool mygo build -platform windows/amd64
@@ -84,6 +87,9 @@ jobs:
           CGO_ENABLED: "0"
           MYGO_UPDATER_PRIVATE_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
           MYGO_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+
+      - name: Verify Windows executable branding
+        run: go run ./tools/winbrand -verify build/windows-amd64/PinableRemote.exe
 
       - name: Check the update manifest exists
         if: startsWith(github.ref, 'refs/tags/v')

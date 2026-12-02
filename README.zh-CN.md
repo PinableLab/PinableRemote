@@ -95,6 +95,10 @@ go test ./...        # 测试
 go tool mygo build   # 构建 exe 与安装包到 build/(macOS 为 MyVNC.app)
 ```
 
+Windows 程序的名称、版本和图标来自 `mygo.json` 和 `resources/icon.png`。
+修改这些品牌字段、版本或图标后，先运行 `go generate .` 并提交更新的
+资源对象。`go run ./tools/winbrand -check` 可检查生成文件是否同步。
+
 ## 文档
 
 | 文档 | 内容 |

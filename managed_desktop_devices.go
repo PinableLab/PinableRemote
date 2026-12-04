@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,14 +27,57 @@ func inheritedPipe(f *os.File) bool {
 	return err == nil && fi.Mode()&os.ModeNamedPipe != 0
 }
 
-// Both the GUI and headless helpers use the same native per-user settings,
-// independent of the launcher/executable name or Desktop's custom root.
+const (
+	remoteDataDirEnv = "PINABLE_REMOTE_DATA_DIR"
+	remoteLogDirEnv  = "PINABLE_REMOTE_LOG_DIR"
+)
+
+// Both the GUI and the headless device helper use the host's explicit root.
 func remoteDataPath() (string, error) {
+	if dir, set, err := remoteDirectoryOverride(remoteDataDirEnv); set {
+		return dir, err
+	}
 	root, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return savedRemoteDirectory(root, runtime.GOOS == "windows"), nil
+}
+
+func remoteLogPath(data string) (string, error) {
+	if dir, set, err := remoteDirectoryOverride(remoteLogDirEnv); set {
+		return dir, err
+	}
+	return data, nil
+}
+
+func remoteDirectoryOverride(key string) (dir string, set bool, err error) {
+	value, set := os.LookupEnv(key)
+	if !set {
+		return "", false, nil
+	}
+	dir = filepath.Clean(value)
+	if strings.TrimSpace(value) == "" || !filepath.IsAbs(value) || dir == filepath.VolumeName(dir)+string(filepath.Separator) {
+		return "", true, errors.New(key + " must designate an absolute non-root directory")
+	}
+	if info, statErr := os.Lstat(dir); statErr == nil && !info.IsDir() {
+		return "", true, errors.New(key + " must designate a normal directory")
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return "", true, statErr
+	}
+	return dir, true, nil
+}
+
+// MyGo's lock is keyed by name/package, not PathUserData. Use the root-scoped
+// name only for the lock; the GUI and existing native credential keys retain
+// the normal app identity.
+func remoteManagedInstanceName(dir string) string {
+	dir = filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		dir = strings.ToLower(dir)
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return appName + " Desktop " + hex.EncodeToString(sum[:12])
 }
 
 func savedRemoteDirectory(root string, windows bool) string {

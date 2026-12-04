@@ -125,3 +125,14 @@ TigerVNC(查看器核心)、remotex(ARD 媒体通路)、MyGo(界面)、GoRex(外
 purego、go-text/typesetting、golang.org/x/image 与 x/text、Lucide(图标)、
 FFmpeg、PyCryptodome、Parsec(交互灵感)。完整署名见
 [README.third-party.md](README.third-party.md)。
+
+## Desktop 托管路径
+
+| 位置 | 用途 |
+| --- | --- |
+| `$PINABLE_HOME/data/pinable-remote/` | `PINABLE_REMOTE_DATA_DIR`，GUI、设备清单与托管连接使用同一份 `config.json`、`known_hosts.json` 和 `thumbnails/` |
+| `$PINABLE_HOME/logs/pinable-remote/` | `PINABLE_REMOTE_LOG_DIR`，本次日志 `myvnc.log` 与上次日志 `myvnc.log.1` |
+| 系统凭据库 | 记住的密码仍使用原服务名和服务器键，不复制到数据目录 |
+| Desktop 指定的组件临时目录 | MyGo 实例转发与临时文件；应用按受管数据根区分实例 |
+
+独立程序保留历史配置目录：Windows `%APPDATA%/PinableRemote`、macOS `~/Library/Application Support/PinableRemote`、Linux `${XDG_CONFIG_HOME:-~/.config}/PinableRemote`。旧版也可能用同级 `MyVNC` 或 `pinable-remote`。旧数据迁移由 Desktop 负责，目标存在时不覆盖；应用不删除旧数据。文件传输写到使用者选择的目录，那是用户文件，不属于程序状态。MyGo 当前对过长的套接字路径会回退到系统临时目录；Desktop 应使用短的稳定临时路径。

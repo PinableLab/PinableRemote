@@ -1771,24 +1771,42 @@ func main() {
 		log.Fatal(perfErr)
 	}
 	args, shotPath := takeShotArg(args)
-	// Diagnostic captures are independent from the real GUI.
-	if perf == nil && shotPath == "" && !mygo.App.RequestSingleInstanceLock() {
-		return
-	}
-
 	dir, err := remoteDataPath()
-	if perf != nil {
-		dir, err = os.MkdirTemp("", "myvnc-perftest") // the user's settings stay as they are
-		log.SetOutput(io.MultiWriter(os.Stderr, perf))
-	}
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	logDir, err := remoteLogPath(dir)
+	if err != nil {
 		log.Fatal(err)
 	}
+	// Diagnostic captures are independent from the real GUI.
+	if perf == nil && shotPath == "" {
+		if _, managed := os.LookupEnv(remoteDataDirEnv); managed {
+			mygo.App.SetName(remoteManagedInstanceName(dir))
+		}
+		acquired := mygo.App.RequestSingleInstanceLock()
+		mygo.App.SetName(appName)
+		if !acquired {
+			return
+		}
+	}
+	if perf != nil {
+		dir, err = os.MkdirTemp("", "myvnc-perftest-*") // the user's settings stay as they are
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		logDir = dir
+		log.SetOutput(io.MultiWriter(os.Stderr, perf))
+	}
+	for _, path := range []string{dir, logDir} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			log.Fatal(err)
+		}
+	}
+
 	a := newApp(dir)
-	if lg, f, err := openLog(dir, logLevel(args, os.Getenv("MYVNC_LOG"))); err != nil {
+	if lg, f, err := openLog(logDir, logLevel(args, os.Getenv("MYVNC_LOG"))); err != nil {
 		log.Print("log: ", err)
 	} else {
 		defer f.Close()

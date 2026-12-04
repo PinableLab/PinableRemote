@@ -141,3 +141,7 @@ TigerVNC (viewer core), remotex (ARD media), MyGo (UI), GoRex (look), purego,
 go-text/typesetting, golang.org/x/image & x/text, Lucide (icons), FFmpeg,
 PyCryptodome, Parsec (UX inspiration). Full attribution in
 [README.third-party.md](README.third-party.md).
+
+### Desktop-managed paths
+
+Desktop explicitly passes `PINABLE_REMOTE_DATA_DIR` (normally `$PINABLE_HOME/data/pinable-remote/`) to the GUI and the device-list helper. It also passes `PINABLE_REMOTE_LOG_DIR` (normally `$PINABLE_HOME/logs/pinable-remote/`) for rotating logs. Remembered passwords remain in the system credential store. Standalone app data is unchanged. See the [managed path table in Chinese](README.zh-CN.md#desktop-托管路径).

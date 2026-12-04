@@ -37,6 +37,9 @@ func remoteDataPath() (string, error) {
 	if dir, set, err := remoteDirectoryOverride(remoteDataDirEnv); set {
 		return dir, err
 	}
+	if isRemoteDesktopManaged() {
+		return "", errors.New("Desktop launch requires " + remoteDataDirEnv)
+	}
 	root, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -48,7 +51,14 @@ func remoteLogPath(data string) (string, error) {
 	if dir, set, err := remoteDirectoryOverride(remoteLogDirEnv); set {
 		return dir, err
 	}
+	if isRemoteDesktopManaged() {
+		return "", errors.New("Desktop launch requires " + remoteLogDirEnv)
+	}
 	return data, nil
+}
+
+func isRemoteDesktopManaged() bool {
+	return desktopManaged(os.Getenv(desktopManagedEnv), os.Getenv(commonDesktopManagedEnv)) == "1"
 }
 
 func remoteDirectoryOverride(key string) (dir string, set bool, err error) {

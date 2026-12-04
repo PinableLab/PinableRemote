@@ -60,3 +60,23 @@ func TestRemoteManagedDeviceListChild(t *testing.T) {
 	}
 	os.Exit(runManagedDesktopDeviceList([]string{managedDesktopDeviceListSwitch}))
 }
+
+func TestDesktopRemoteRequiresExplicitDirectories(t *testing.T) {
+	for _, marker := range []string{desktopManagedEnv, commonDesktopManagedEnv} {
+		t.Run(marker, func(t *testing.T) {
+			t.Setenv(marker, "1")
+			for _, key := range []string{remoteDataDirEnv, remoteLogDirEnv} {
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := remoteDataPath(); err == nil {
+				t.Fatal("marked Desktop launch reused old data defaults")
+			}
+			if _, err := remoteLogPath(t.TempDir()); err == nil {
+				t.Fatal("marked Desktop launch reused old log defaults")
+			}
+		})
+	}
+}

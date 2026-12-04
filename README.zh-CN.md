@@ -136,3 +136,5 @@ FFmpeg、PyCryptodome、Parsec(交互灵感)。完整署名见
 | Desktop 指定的组件临时目录 | MyGo 实例转发与临时文件；应用按受管数据根区分实例 |
 
 独立程序保留历史配置目录：Windows `%APPDATA%/PinableRemote`、macOS `~/Library/Application Support/PinableRemote`、Linux `${XDG_CONFIG_HOME:-~/.config}/PinableRemote`。旧版也可能用同级 `MyVNC` 或 `pinable-remote`。托管模式使用独立新目录，不读取、移动或删除旧配置、连接列表、缩略图或日志；因此不会自动出现原有远程设备，需重新配置。文件传输写到使用者选择的目录，那是用户文件，不属于程序状态。MyGo 当前对过长的套接字路径会回退到系统临时目录；Desktop 应使用短的稳定临时路径。
+
+有 Desktop 托管标记但未收到有效的绝对数据路径时，Remote 直接报错，不回退到旧目录。GUI 同时要求显式日志路径，只有读取设备清单的辅助入口不要求日志路径。

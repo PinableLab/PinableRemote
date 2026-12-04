@@ -141,3 +141,9 @@ func TestParseFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestUpconvZeroMaximum(t *testing.T) {
+	if got := upconv(Pixel(255), 0); got != 0 {
+		t.Fatalf("missing channel = %d, want zero", got)
+	}
+}

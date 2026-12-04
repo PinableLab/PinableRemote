@@ -380,3 +380,14 @@ func TestCompoundResyncAndResumesAtRefresh(t *testing.T) {
 }
 
 func binaryBE(v uint16) []byte { return []byte{byte(v >> 8), byte(v)} }
+
+func TestCompoundSingleBandUsesNegotiatedDONL(t *testing.T) {
+	c := newCompound(1)
+	c.donl = true
+	nal := hevcNAL(19, 42)
+	h, payload := rtpPacket(100, true, 1, 10, 1, donPayload(nal, 5))
+	u, lost := c.push(h, payload)
+	if lost || u == nil || len(u.NALs) != 1 || !bytes.Equal(u.NALs[0], nal) {
+		t.Fatalf("DONL bytes must not enter the decoded NAL: %v, lost=%v", u, lost)
+	}
+}

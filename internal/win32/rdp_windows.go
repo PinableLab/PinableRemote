@@ -136,6 +136,14 @@ type rdpDispParams struct {
 
 func rdpPtr(u uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&u)) }
 
+// rdpReleaseInterface drops one COM reference owned by this client.
+func rdpReleaseInterface(obj uintptr) {
+	if obj != 0 {
+		vt := (*[3]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(obj))))
+		syscall.SyscallN(vt[2], obj)
+	}
+}
+
 func rdpHR(hr uintptr) error {
 	if int32(hr) < 0 {
 		return syscall.Errno(hr)
@@ -198,6 +206,7 @@ func rdpInvoke(disp uintptr, name string, flags uint32, args ...rdpVariant) (uin
 			}
 			procSysFreeStr.Call(ei.bstrDescription)
 			procSysFreeStr.Call(ei.bstrSource)
+			procSysFreeStr.Call(ei.bstrHelpFile)
 			return 0, fmt.Errorf("win32: RDP %s: %s (scode %#x)", name, msg, uint32(ei.scode))
 		}
 		return 0, fmt.Errorf("win32: RDP %s: %w", name, err)
@@ -206,7 +215,11 @@ func rdpInvoke(disp uintptr, name string, flags uint32, args ...rdpVariant) (uin
 }
 
 func rdpPutStr(d uintptr, name, v string) error {
-	_, err := rdpInvoke(d, name, rdpDispPut, rdpVariant{vt: rdpVTBSTR, val: rdpBSTR(v)})
+	bstr := rdpBSTR(v)
+	if bstr != 0 {
+		defer procSysFreeStr.Call(bstr)
+	}
+	_, err := rdpInvoke(d, name, rdpDispPut, rdpVariant{vt: rdpVTBSTR, val: bstr})
 	return err
 }
 
@@ -407,17 +420,21 @@ func NewRDP(parent uintptr) (*RDP, error) {
 		rdpDestroyWindow.Call(host)
 		return nil, fmt.Errorf("win32: RDP control not available: %#x", hr)
 	}
+	defer rdpReleaseInterface(created)
 	obj := *(*uintptr)(rdpPtr(created))
 	vt := (*[16]uintptr)(rdpPtr(obj))
 	var disp uintptr
 	hr, _, _ = syscall.SyscallN(vt[0], created, uintptr(unsafe.Pointer(&iidRDPIDispatch)), uintptr(unsafe.Pointer(&disp)))
 	if err := rdpHR(hr); err != nil || disp == 0 {
+		rdpReleaseInterface(disp)
 		rdpDestroyWindow.Call(host)
 		return nil, fmt.Errorf("win32: RDP IDispatch: %v", err)
 	}
 	var ole uintptr
 	hr, _, _ = syscall.SyscallN(vt[0], created, uintptr(unsafe.Pointer(&iidRDPOleObject)), uintptr(unsafe.Pointer(&ole)))
 	if err := rdpHR(hr); err != nil || ole == 0 {
+		rdpReleaseInterface(ole)
+		rdpReleaseInterface(disp)
 		rdpDestroyWindow.Call(host)
 		return nil, fmt.Errorf("win32: RDP IOleObject: %v", err)
 	}
@@ -445,9 +462,11 @@ func NewRDP(parent uintptr) (*RDP, error) {
 	var ow uintptr
 	hr, _, _ = syscall.SyscallN(vt[0], created, uintptr(unsafe.Pointer(&iidRDPOleWindow)), uintptr(unsafe.Pointer(&ow)))
 	if err := rdpHR(hr); err != nil || ow == 0 {
+		rdpReleaseInterface(ow)
 		r.Close()
 		return nil, fmt.Errorf("win32: RDP IOleWindow: %v", err)
 	}
+	defer rdpReleaseInterface(ow)
 	owvt := (*[16]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(ow))))
 	var hwnd uintptr
 	hr, _, _ = syscall.SyscallN(owvt[3], ow, uintptr(unsafe.Pointer(&hwnd)))
@@ -488,6 +507,7 @@ func (r *RDP) Connect(host string, port int, user, password, domain string) erro
 	}
 	adv, err := rdpGet(r.disp, "AdvancedSettings2")
 	if err == nil && adv != 0 {
+		defer rdpReleaseInterface(adv)
 		_ = rdpPutInt(adv, "RDPPort", int32(port))
 		// 证书验证失败由原生控件询问，不自动放行。
 		if err := rdpPutInt(adv, "AuthenticationLevel", 2); err != nil {
@@ -761,12 +781,17 @@ func (r *RDP) Close() {
 	}
 	if r.ole != 0 {
 		vt := (*[32]uintptr)(rdpPtr(*(*uintptr)(rdpPtr(r.ole))))
-		syscall.SyscallN(vt[6], r.ole) // Close
-		syscall.SyscallN(vt[2], r.ole) // Release
+		syscall.SyscallN(vt[6], r.ole, 1) // Close(OLECLOSE_NOSAVE)
+		syscall.SyscallN(vt[3], r.ole, 0) // SetClientSite(nil)
 	}
+	rdpReleaseInterface(r.inPlace)
+	rdpReleaseInterface(r.disp)
+	rdpReleaseInterface(r.ole)
 	if r.host != 0 {
 		rdpDestroyWindow.Call(r.host)
 	}
+	runtime.KeepAlive(r.site)
+	runtime.KeepAlive(r.ip)
 	*r = RDP{}
 }
 

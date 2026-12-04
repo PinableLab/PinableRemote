@@ -324,3 +324,31 @@ func paint(img *image.RGBA, r image.Rectangle, v byte) {
 		}
 	}
 }
+
+func TestConnectFailureClosesHighPerformancePipelines(t *testing.T) {
+	dialErr := errors.New("dial failed")
+	var captured *Session
+	_, err := connect(rfb.Options{
+		HighPerformance: &rfb.HighPerformance{},
+	}, mf.Software, func(func()) {}, func(_ rfb.Options, h rfb.Handler) (*rfb.Client, error) {
+		captured = h.(*Session)
+		return nil, dialErr
+	})
+	if !errors.Is(err, dialErr) || captured == nil || captured.video == nil || captured.hpAudio == nil {
+		t.Fatalf("expected dial failure with initialized audio and video, got %v", err)
+	}
+	for _, pipeline := range []struct {
+		name string
+		done <-chan struct{}
+	}{
+		{"session", captured.done},
+		{"video", captured.video.done},
+		{"audio", captured.hpAudio.closed},
+	} {
+		select {
+		case <-pipeline.done:
+		default:
+			t.Errorf("%s not closed after dial failure", pipeline.name)
+		}
+	}
+}

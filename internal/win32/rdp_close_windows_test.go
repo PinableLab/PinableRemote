@@ -34,6 +34,15 @@ func TestRDPCloseReleasesOwnedInterfacesOnce(t *testing.T) {
 	})
 	inPlaceVT := [3]uintptr{2: release("in-place")}
 	dispatch, ole, inPlace := &dispatchVT, &oleVT, &inPlaceVT
+	// 原生回调期间可能发生 Go 栈增长，COM 测试对象不得随栈移动。
+	var pin runtime.Pinner
+	pin.Pin(&dispatch)
+	pin.Pin(&ole)
+	pin.Pin(&inPlace)
+	pin.Pin(&dispatchVT)
+	pin.Pin(&oleVT)
+	pin.Pin(&inPlaceVT)
+	defer pin.Unpin()
 	r := RDP{
 		disp:    uintptr(unsafe.Pointer(&dispatch)),
 		ole:     uintptr(unsafe.Pointer(&ole)),

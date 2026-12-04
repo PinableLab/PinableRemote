@@ -173,9 +173,7 @@ func connect(opt rfb.Options, dec mf.Mode, post func(func()), dial func(rfb.Opti
 	}
 	c, err := dial(opt, s)
 	if err != nil {
-		if s.video != nil {
-			s.video.close()
-		}
+		s.Close()
 		return nil, err
 	}
 	s.c = c
@@ -232,7 +230,9 @@ func (s *Session) Run() error {
 func (s *Session) Close() {
 	s.once.Do(func() {
 		close(s.done)
-		s.c.Close()
+		if s.c != nil {
+			s.c.Close()
+		}
 		if s.video != nil {
 			s.video.close()
 		}

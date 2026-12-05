@@ -51,12 +51,23 @@ func (CopyRect) Decode(r io.Reader, rect image.Rectangle, _ *pixel.Format, fb *i
 	if err := check(fb, src); err != nil {
 		return err
 	}
-	w := rect.Dx() * 4
-	tmp := make([]byte, w*rect.Dy())
-	for y := 0; y < rect.Dy(); y++ {
-		o := fb.PixOffset(src.Min.X, src.Min.Y+y)
-		copy(tmp[y*w:], fb.Pix[o:o+w])
+	if rect.Empty() {
+		return nil
 	}
-	putRGBA(fb, rect, tmp)
+	rowBytes, height := rect.Dx()*4, rect.Dy()
+	start, stride := 0, fb.Stride
+	if rect.Min.Y > src.Min.Y {
+		// Copy upward when the target is below the source so overlapping
+		// rows are read before they are overwritten.
+		start, stride = height-1, -stride
+	}
+	from := fb.PixOffset(src.Min.X, src.Min.Y+start)
+	to := fb.PixOffset(rect.Min.X, rect.Min.Y+start)
+	for range height {
+		// copy handles horizontal overlap within a row.
+		copy(fb.Pix[to:to+rowBytes], fb.Pix[from:from+rowBytes])
+		from += stride
+		to += stride
+	}
 	return nil
 }

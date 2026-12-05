@@ -612,9 +612,7 @@ func (s *Session) UpdateDone() {
 		copy(img.Pix, fb.Pix)
 		s.imgs[b] = img
 	} else {
-		for _, r := range s.pending[b] {
-			copyRect(img, fb, r)
-		}
+		copyPendingRects(img, fb, s.pending[b])
 	}
 	s.pending[b] = s.pending[b][:0]
 	s.back ^= 1
@@ -629,6 +627,22 @@ func (s *Session) UpdateDone() {
 		// The image shown until now is free.
 		s.free <- struct{}{}
 	})
+}
+
+// copyPendingRects copies the current framebuffer into the reusable image.
+func copyPendingRects(dst, src *image.RGBA, pending []image.Rectangle) {
+	// Pending may contain full-frame damage for multiple updates of the
+	// same back buffer. It is read from the newest framebuffer, not from
+	// separate snapshots, so one full copy subsumes every pending rectangle.
+	for i := len(pending) - 1; i >= 0; i-- {
+		if dst.Rect.In(pending[i]) {
+			copyRect(dst, src, dst.Rect)
+			return
+		}
+	}
+	for _, r := range pending {
+		copyRect(dst, src, r)
+	}
 }
 
 func copyRect(dst, src *image.RGBA, r image.Rectangle) {

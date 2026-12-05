@@ -253,17 +253,25 @@ func TestFastProducerBoundedQueue(t *testing.T) {
 	}
 	defer s.Close()
 
-	// Frame k paints three squares, so that what a frame changes is
-	// several rectangles, and what it leaves is what earlier ones made.
+	// Most frames paint three squares, preserving the previous screen outside
+	// those rectangles. Some also repaint the full screen, leaving both full
+	// and partial damage pending on the alternating back buffers.
 	fb := s.c.Framebuffer()
 	want := make([]*image.RGBA, frames)
-	squares := func(k int) [3]image.Rectangle {
+	squares := func(k int) []image.Rectangle {
 		var r [3]image.Rectangle
 		for i := range r {
 			x, y := (k*7+i*19)%(w-8), (k*5+i*11)%(h-8)
 			r[i] = image.Rect(x, y, x+8, y+8)
 		}
-		return r
+		switch k % 11 {
+		case 1:
+			return append([]image.Rectangle{fb.Rect}, r[:]...)
+		case 2:
+			return append(r[:], fb.Rect)
+		default:
+			return r[:]
+		}
 	}
 	{ // the expected screens, made on the side
 		ref := image.NewRGBA(fb.Rect)

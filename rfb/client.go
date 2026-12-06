@@ -243,7 +243,7 @@ type Client struct {
 	name                                                           string
 	pf                                                             pixel.Format
 	fb                                                             *image.RGBA
-	cursorCache                                                    map[uint32]ardCursor
+	cursorCache                                                    ardCursorCache
 	encMu                                                          sync.Mutex
 	encStats                                                       map[int32]*encodingStat
 	haveCreds                                                      bool
@@ -337,7 +337,7 @@ func NewClient(ctx context.Context, conn net.Conn, serverName string, opt Option
 	conn = in
 	c := &Client{
 		conn: conn, opt: opt, h: h, serverName: serverName,
-		out: conn, cursorCache: make(map[uint32]ardCursor), encStats: make(map[int32]*encodingStat),
+		out: conn, encStats: make(map[int32]*encodingStat),
 		log: opt.Logger, in: in, bps: initialBPS, fullColour: true,
 	}
 	c.dm.cache = newTileCache()

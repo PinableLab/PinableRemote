@@ -691,12 +691,6 @@ func (c *Client) readSetVMwareCursor(r image.Rectangle) error {
 	return nil
 }
 
-// ardCursor is a cached 1104 shape and its hotspot.
-type ardCursor struct {
-	img *image.RGBA
-	hot image.Point
-}
-
 // readARDCursorAlpha reads a cursor store (size > 0; the rectangle is
 // hotspot and size) or select (size 0, zero rectangle: the cache knows
 // the shape), as desktop sends them.
@@ -707,7 +701,7 @@ func (c *Client) readARDCursorAlpha(r image.Rectangle) error {
 		return c.rd.err
 	}
 	if size == 0 {
-		if cur, ok := c.cursorCache[id]; ok {
+		if cur, ok := c.cursorCache.get(id); ok {
 			c.cursorHits.Add(1)
 			c.h.Cursor(cur.img, cur.hot)
 		}
@@ -750,7 +744,7 @@ func (c *Client) readARDCursorAlpha(r image.Rectangle) error {
 		p := img.Pix[i*4 : i*4+4]
 		p[0], p[1], p[2], p[3] = min(raw[i*4+2], a), min(raw[i*4+1], a), min(raw[i*4], a), a
 	}
-	c.cursorCache[id] = ardCursor{img, r.Min}
+	c.cursorCache.put(id, ardCursor{img, r.Min})
 	c.h.Cursor(img, r.Min)
 	return nil
 }

@@ -18,7 +18,7 @@ import (
 // a zero rectangle.
 func TestARDCursorFromMac(t *testing.T) {
 	h := &testHandler{ev: make(chan event, 4)}
-	c := &Client{h: h, cursorCache: map[uint32]ardCursor{}}
+	c := &Client{h: h}
 	feed := func(id uint32, z []byte, r image.Rectangle) event {
 		t.Helper()
 		var b bytes.Buffer

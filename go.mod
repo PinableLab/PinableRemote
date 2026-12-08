@@ -5,7 +5,7 @@ go 1.27.3
 tool github.com/egoist/mygo/cmd/mygo
 
 require (
-	github.com/PinableAgents/mlog v0.0.23
+	github.com/PinableAgents/mlog v0.0.24
 	github.com/egoist/mygo v0.11.1
 	github.com/tc-hib/winres v0.3.1
 	go.uber.org/zap v1.27.1

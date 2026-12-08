@@ -131,3 +131,16 @@ func TestRDPWindowScaleUsesViewerSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestRDPResizeTarget(t *testing.T) {
+	remote := func() (int32, int32) { return 1920, 1080 }
+	if w, h, local := rdpResizeTarget(900, 900, 0, 0, true, true, remote); w != 1920 || h != 1080 || local {
+		t.Fatalf("Fit changed the remote desktop: %dx%d, local=%t", w, h, local)
+	}
+	if w, h, local := rdpResizeTarget(900, 900, 0, 0, false, true, remote); w != 900 || h != 900 || !local {
+		t.Fatalf("dynamic mode lost the client size or local scale: %dx%d, local=%t", w, h, local)
+	}
+	if w, h, local := rdpResizeTarget(900, 900, 1600, 900, true, true, remote); w != 1600 || h != 900 || local {
+		t.Fatalf("fixed resolution was ignored: %dx%d, local=%t", w, h, local)
+	}
+}

@@ -382,6 +382,9 @@ type RDP struct {
 	fixedW, fixedH     int32 // desktop size for Connect; 0 takes the window's
 	windowScaling      rdpWindowScaling
 	windowScaleRetryAt time.Time
+	viewport           [4]int32
+	remoteW, remoteH   int32
+	remoteSizeCheckAt  time.Time
 }
 
 // NewRDP creates the control in a child window of parent, at the given
@@ -532,7 +535,7 @@ func (r *RDP) Connect(host string, port int, user, password, domain string) erro
 	// AdvancedSettings': set there, they were ignored and the control took
 	// its window's size.
 	var cr [4]int32
-	rdpGetClientRect.Call(r.parent, uintptr(unsafe.Pointer(&cr)))
+	rdpGetClientRect.Call(r.host, uintptr(unsafe.Pointer(&cr)))
 	if r.fixedW > 0 && r.fixedH > 0 {
 		cr[2], cr[3] = r.fixedW, r.fixedH
 	}
@@ -542,6 +545,7 @@ func (r *RDP) Connect(host string, port int, user, password, domain string) erro
 		// The session starts at this size and 100%: a resize to the same
 		// sends nothing.
 		r.appliedW, r.appliedH, r.appliedScale = cr[2], cr[3], 100
+		r.remoteW, r.remoteH = cr[2], cr[3]
 	}
 	rdpShowWindow.Call(r.host, 5) // SW_SHOW
 	r.visible = true
@@ -573,12 +577,31 @@ func (r *RDP) RemoteSize() (w, h int32) {
 	return w, h
 }
 
-// Fit moves the host window to the client rectangle (x, y, w, h) and sizes
-// the control to fill it.
+// FitAspect fits the whole remote picture without stretching. The ActiveX
+// child maps input in its own coordinates, so the surrounding bars cannot
+// become remote clicks. Refresh the negotiated size on the UI thread only.
+func (r *RDP) FitAspect(x, y, w, h int32) {
+	if now := time.Now(); !now.Before(r.remoteSizeCheckAt) {
+		if rw, rh := r.RemoteSize(); rw > 0 && rh > 0 {
+			r.remoteW, r.remoteH = rw, rh
+		}
+		r.remoteSizeCheckAt = now.Add(150 * time.Millisecond)
+	}
+	rect := rdpFitRect(x, y, w, h, r.remoteW, r.remoteH)
+	r.Fit(rect[0], rect[1], rect[2], rect[3])
+}
+
+// Fit moves the host window to the client rectangle and sizes the ActiveX
+// control to fill it. Skip redundant native calls on unchanged frames.
 func (r *RDP) Fit(x, y, w, h int32) {
 	if r.host == 0 || w <= 0 || h <= 0 {
 		return
 	}
+	rect := [4]int32{x, y, w, h}
+	if rect == r.viewport {
+		return
+	}
+	r.viewport = rect
 	procMoveWindow.Call(r.host, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 1)
 	if r.ctrl == 0 {
 		return

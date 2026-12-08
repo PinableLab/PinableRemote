@@ -238,7 +238,14 @@ func (a *app) rdpView(c *ui.Context, t *tab) {
 			a.winScale = float32(w) / ww
 		}
 		top := a.rdpTop(full)
-		t.rdp.Fit(0, top, w, h-top)
+		fit, _ := rdpWindowScale(a.cfg.Scaling, a.cfg.Zoom)
+		if backend, ok := any(t.rdp).(interface {
+			FitAspect(int32, int32, int32, int32)
+		}); ok && fit {
+			backend.FitAspect(0, top, w, h-top)
+		} else {
+			t.rdp.Fit(0, top, w, h-top)
+		}
 		a.applyRDPWindowScaling(t)
 		t.rdp.Show(true)
 		t.rdp.Raise()

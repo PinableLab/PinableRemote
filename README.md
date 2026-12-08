@@ -56,7 +56,7 @@ and file transfer.
   English and Simplified Chinese.
 - **Safe by default.** Security-level indicator, weak-type refusal,
   certificate and host-key trust on first use, password warnings,
-  logging to `myvnc.log`.
+  logging to `runtime-remote.log` through mlog, without connection addresses or credentials.
 
 ## Install
 

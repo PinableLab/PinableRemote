@@ -181,21 +181,6 @@ func newApp(dir string) *app {
 	return a
 }
 
-// openLog writes the log to dir/myvnc.log, keeping the previous run's as
-// myvnc.log.1.
-func openLog(dir string, level slog.Level) (*slog.Logger, io.Closer, error) {
-	path := filepath.Join(dir, "myvnc.log")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, nil, err
-	}
-	os.Rename(path, path+".1") // none the first time
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return nil, nil, err
-	}
-	return slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: level})), f, nil
-}
-
 // logLevel is Debug with -verbose or MYVNC_LOG=debug.
 func logLevel(args []string, env string) slog.Level {
 	if slices.Contains(args, "-verbose") || slices.Contains(args, "--verbose") || strings.EqualFold(env, "debug") {
@@ -1806,9 +1791,11 @@ func main() {
 	}
 
 	a := newApp(dir)
+	var closeRuntimeLog io.Closer
 	if lg, f, err := openLog(logDir, logLevel(args, os.Getenv("MYVNC_LOG"))); err != nil {
-		log.Print("log: ", err)
+		log.Print("PinableRemote: runtime log unavailable")
 	} else {
+		closeRuntimeLog = f
 		defer f.Close()
 		a.log = lg
 		mf.SetLogger(lg)
@@ -1978,6 +1965,11 @@ func main() {
 		}
 	})
 	if err := mygo.App.Run(); err != nil {
+		a.log.Error("runtime failed")
+		// Fatal exits directly; close explicitly before losing deferred calls.
+		if closeRuntimeLog != nil {
+			_ = closeRuntimeLog.Close()
+		}
 		log.Fatal(err)
 	}
 }

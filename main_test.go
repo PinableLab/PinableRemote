@@ -241,11 +241,11 @@ func TestPasswordPromptAndLog(t *testing.T) {
 	if len(a.cfg.Unencrypted) != 0 {
 		t.Errorf("continuing once remembered %q", a.cfg.Unencrypted)
 	}
-	log, err := os.ReadFile(filepath.Join(a.dir, "myvnc.log"))
+	log, err := os.ReadFile(filepath.Join(a.dir, runtimeLogName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(log, []byte("name=VncAuth")) || !bytes.Contains(log, []byte(`security="VNC auth"`)) ||
+	if !bytes.Contains(log, []byte(`"name":"VncAuth"`)) || !bytes.Contains(log, []byte(`"security":"VNC auth"`)) ||
 		bytes.Contains(log, []byte("secret")) {
 		t.Errorf("log:\n%s", log)
 	}

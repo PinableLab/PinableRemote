@@ -46,7 +46,7 @@ MyVNC 是面向 Windows 与 macOS 的 VNC (RFB) 与微软远程桌面 (RDP) 原�
   悬浮面板、统计 HUD(帧率、解码耗时、码率、丢帧)、WinUI 11 视觉、
   浅色/深色/跟随系统主题。中文与英文界面。
 - **默认安全。** 安全等级指示、弱加密类型拒绝、证书与主机密钥首次
-  信任确认、密码弱化警告、日志写入 `myvnc.log`。
+  信任确认、密码弱化警告、日志写入 `runtime-remote.log`。
 
 ## 安装
 
@@ -131,7 +131,7 @@ FFmpeg、PyCryptodome、Parsec(交互灵感)。完整署名见
 | 位置 | 用途 |
 | --- | --- |
 | `$PINABLE_HOME/data/pinable-remote/` | `PINABLE_REMOTE_DATA_DIR`，GUI、设备清单与托管连接使用同一份 `config.json`、`known_hosts.json` 和 `thumbnails/` |
-| `$PINABLE_HOME/logs/pinable-remote/` | `PINABLE_REMOTE_LOG_DIR`，本次日志 `myvnc.log` 与上次日志 `myvnc.log.1` |
+| `$PINABLE_HOME/logs/pinable-remote/` | `PINABLE_REMOTE_LOG_DIR`，`runtime-remote.log`（mlog，10 MiB 轮转，最多 3 份、14 天；不记录地址、凭据及传输内容） |
 | 系统凭据库 | 记住的密码仍使用原服务名和服务器键，不复制到数据目录 |
 | Desktop 指定的组件临时目录 | MyGo 实例转发与临时文件；应用按受管数据根区分实例 |
 

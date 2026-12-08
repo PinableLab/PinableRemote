@@ -78,14 +78,14 @@ at the next connection.
    UI thread; the site vtables are shared, and each control has its own
    site objects. A window dialog, such as the close question, hides the
    shown control while it is open, as it would be under it.
-7. A window resize changes the remote desktop size through
-   `IMsRdpClient9::UpdateSessionDisplaySettings` (desktop and physical size,
-   orientation 0, DPI scale factors), debounced 250 ms after the size settles.
-   Each tab has its own timer, and only the shown tab follows the window; a
-   hidden tab takes the new size when it is shown again.
-   SmartSizing stays on as a fallback for servers without dynamic resize; it
-   only scales a desktop larger than the window down. xrdp ignores both the
-   resize and the scale factor.
+7. In Fit, the Windows control is centered inside an aspect-preserving
+   rectangle using the remote resolution. Unused space is black and outside
+   the native pointer input surface. Resizing the window does not renegotiate
+   the desktop dimensions in this mode.
+   For 1:1 or Zoom, dynamic resolution still uses
+   `IMsRdpClient9::UpdateSessionDisplaySettings` after the window settles
+   for 250 ms, unless the connection specifies a fixed resolution. Each tab
+   keeps its own timer; only the visible tab follows the window.
 
 ## Limits
 

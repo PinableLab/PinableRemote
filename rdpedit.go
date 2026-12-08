@@ -239,3 +239,17 @@ func (t *tab) localScale(r *win32.RDP) int32 {
 	}
 	return r.DPIPercent()
 }
+
+// rdpResizeTarget distinguishes local Fit from desktop resolution changes.
+// Return zero dimensions while the original resolution is unavailable: never
+// replace it with the new viewport in Fit mode.
+func rdpResizeTarget(w, h, fixedW, fixedH int32, fit, local bool, remoteSize func() (int32, int32)) (int32, int32, bool) {
+	if fixedW > 0 && fixedH > 0 {
+		return fixedW, fixedH, false
+	}
+	if fit {
+		rw, rh := remoteSize()
+		return rw, rh, false
+	}
+	return w, h, local
+}

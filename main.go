@@ -1432,8 +1432,7 @@ func (a *app) connectRDP(t *tab, target viewer.Target, server string) {
 	})
 }
 
-// scheduleRDPResize changes the remote desktop once the window size has
-// been stable for 250 ms, matching the Mac viewer's dynamic resolution.
+// scheduleRDPResize debounces transitions and applies the negotiated desktop DPI.
 func (a *app) scheduleRDPResize(t *tab, w, h int32) {
 	if t.rdp == nil || (w == t.rdpW && h == t.rdpH && t.rdpResize != nil) {
 		return
@@ -1456,14 +1455,13 @@ func (a *app) armRDPResize(t *tab, d time.Duration, tries int) {
 			}
 			w, h := t.rdpW, t.rdpH
 			fixed := t.rdpFixW > 0 && t.rdpFixH > 0
-			if fixed {
-				w, h = t.rdpFixW, t.rdpFixH
+			fit, _ := rdpWindowScale(a.cfg.Scaling, a.cfg.Zoom)
+			w, h, local := rdpResizeTarget(w, h, t.rdpFixW, t.rdpFixH, fit, t.rdpLocal, r.RemoteSize)
+			if local {
+				w, h = localDesktop(w, h, t.localScale(r))
 			}
 			scale := t.rdpScale
 			if t.rdpLocal {
-				if !fixed {
-					w, h = localDesktop(w, h, t.localScale(r))
-				}
 				scale = 100
 			}
 			applied, err := r.ResizeRemoteNow(w, h, scale)

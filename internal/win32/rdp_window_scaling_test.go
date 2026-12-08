@@ -62,3 +62,23 @@ func TestWindowScalingRetriesFailedNativeWrite(t *testing.T) {
 		t.Fatalf("retry did not resume at failed step: %v, %v", ctrl.writes, err)
 	}
 }
+
+func TestRDPFitRect(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		w, h, rw, rh int32
+		want         [4]int32
+	}{
+		{"square window", 900, 900, 1920, 1080, [4]int32{0, 227, 900, 506}},
+		{"wide window", 1600, 900, 1024, 768, [4]int32{200, 30, 1200, 900}},
+		{"same aspect", 1280, 720, 1920, 1080, [4]int32{0, 30, 1280, 720}},
+		{"not yet negotiated", 900, 900, 0, 0, [4]int32{0, 30, 900, 900}},
+		{"tiny window", 1, 1, 8192, 200, [4]int32{0, 30, 1, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := rdpFitRect(0, 30, tc.w, tc.h, tc.rw, tc.rh); got != tc.want {
+				t.Fatalf("rect = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

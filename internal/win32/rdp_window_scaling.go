@@ -37,3 +37,19 @@ func (s *rdpWindowScaling) apply(control rdpWindowScaleControl, fit bool, percen
 	}
 	return nil
 }
+
+// rdpFitRect centers a remote desktop inside the available client pixels.
+// Keep the native child within this rectangle so both drawing and pointer
+// input use the same origin and scale; the parent paints the unused area.
+func rdpFitRect(x, y, w, h, remoteW, remoteH int32) [4]int32 {
+	if w <= 0 || h <= 0 || remoteW <= 0 || remoteH <= 0 {
+		return [4]int32{x, y, w, h}
+	}
+	dw, dh := w, h
+	if int64(w)*int64(remoteH) > int64(h)*int64(remoteW) {
+		dw = max(1, int32(int64(h)*int64(remoteW)/int64(remoteH)))
+	} else {
+		dh = max(1, int32(int64(w)*int64(remoteH)/int64(remoteW)))
+	}
+	return [4]int32{x + (w-dw)/2, y + (h-dh)/2, dw, dh}
+}

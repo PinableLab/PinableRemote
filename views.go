@@ -796,6 +796,11 @@ func selectOf[T comparable](c *ui.Context, value *T, values []T, label func(T) s
 // settingsPages are the settings: one page per category, one card per
 // setting.
 func (a *app) settingsPages() []settingsPage {
+	saveSwitch := func(c *ui.Context, k *colors, label string, value *bool) {
+		if settingSwitch(c, k, label, "", value) {
+			a.saveConfig()
+		}
+	}
 	interfacePage := settingsPage{"interface", "sliders-horizontal", locales.Interface(), func(c *ui.Context, k *colors) {
 		settingRow(c, k, locales.Appearance(), "", func() {
 			if selectValue(c, &a.appearance, []string{"", "light", "dark"}, themeName) {
@@ -813,7 +818,9 @@ func (a *app) settingsPages() []settingsPage {
 			}
 		})
 		settingRow(c, k, locales.Scaling(), "", func() {
-			selectValue(c, &a.cfg.Scaling, viewer.Scalings, scalingName)
+			if selectValue(c, &a.cfg.Scaling, viewer.Scalings, scalingName) {
+				a.saveConfig()
+			}
 		})
 		settingRow(c, k, locales.ZoomPercent(), "", func() {
 			ui.NumberInput(c, &a.zoom, 50, 200, 10).Label(locales.ZoomPercent())
@@ -826,6 +833,7 @@ func (a *app) settingsPages() []settingsPage {
 				a.quality, a.compress = float64(a.cfg.Quality), float64(a.cfg.Compress)
 				a.maxFPS, a.maxKbps, a.gop = float64(a.cfg.MaxFPS), float64(a.cfg.MaxKbps), float64(a.cfg.GOP)
 				a.videoMode, a.videoMode0 = a.cfg.VideoMode(), a.cfg.VideoMode()
+				a.saveConfig()
 			}
 		})
 		settingStack(c, k, locales.VideoMode(), func() {
@@ -835,7 +843,9 @@ func (a *app) settingsPages() []settingsPage {
 			}
 		})
 		settingRow(c, k, locales.PreferredEncoding(), "", func() {
-			selectValue(c, &a.cfg.Encoding, viewer.Encodings(), encodingLabel)
+			if selectValue(c, &a.cfg.Encoding, viewer.Encodings(), encodingLabel) {
+				a.saveConfig()
+			}
 		})
 		settingStack(c, k, locales.JpegQuality()+": "+strconv.Itoa(int(a.quality)*10)+" %", func() {
 			ui.Slider(c, &a.quality, 0, 9).Step(1).Label(locales.JpegQuality())
@@ -856,42 +866,46 @@ func (a *app) settingsPages() []settingsPage {
 			ui.Segmented(c, &a.orient, locales.Default(), "90°", "180°", "270°").Label(locales.Orientation())
 		})
 		settingRow(c, k, locales.VideoDecoding(), "", func() {
-			selectValue(c, &a.cfg.VideoDecoding, viewer.VideoDecodings, videoDecodingName)
+			if selectValue(c, &a.cfg.VideoDecoding, viewer.VideoDecodings, videoDecodingName) {
+				a.saveConfig()
+			}
 		})
 	}}
 	clipboardPage := settingsPage{"clipboard", "clipboard", locales.Clipboard(), func(c *ui.Context, k *colors) {
 		settingRow(c, k, locales.ClipboardLimit(), "", func() {
 			ui.NumberInput(c, &a.clipKiB, 1, 64*1024, 64).Label(locales.ClipboardLimit())
 		})
-		settingSwitch(c, k, locales.AcceptClipboard(), "", &a.cfg.AcceptClipboard)
-		settingSwitch(c, k, locales.SendClipboard(), "", &a.cfg.SendClipboard)
+		saveSwitch(c, k, locales.AcceptClipboard(), &a.cfg.AcceptClipboard)
+		saveSwitch(c, k, locales.SendClipboard(), &a.cfg.SendClipboard)
 	}}
 	inputPage := settingsPage{"input", "keyboard", locales.Input(), func(c *ui.Context, k *colors) {
-		settingSwitch(c, k, locales.ViewOnly(), "", &a.cfg.ViewOnly)
-		settingSwitch(c, k, locales.EmulateMiddleButton(), "", &a.cfg.EmulateMiddleButton)
+		saveSwitch(c, k, locales.ViewOnly(), &a.cfg.ViewOnly)
+		saveSwitch(c, k, locales.EmulateMiddleButton(), &a.cfg.EmulateMiddleButton)
 		settingRow(c, k, locales.WheelLines(), "", func() {
 			ui.NumberInput(c, &a.wheelLines, 0, 15, 1).Label(locales.WheelLines())
 		})
 	}}
 	connectionPage := settingsPage{"connection", "plug", locales.Connection(), func(c *ui.Context, k *colors) {
-		settingSwitch(c, k, locales.Shared(), "", &a.cfg.Shared)
-		settingSwitch(c, k, locales.Reconnect(), "", &a.cfg.Reconnect)
-		settingSwitch(c, k, locales.HighPerformance(), "", &a.cfg.HighPerformance)
-		settingSwitch(c, k, locales.SecureOnly(), "", &a.cfg.SecureOnly)
+		saveSwitch(c, k, locales.Shared(), &a.cfg.Shared)
+		saveSwitch(c, k, locales.Reconnect(), &a.cfg.Reconnect)
+		saveSwitch(c, k, locales.HighPerformance(), &a.cfg.HighPerformance)
+		saveSwitch(c, k, locales.SecureOnly(), &a.cfg.SecureOnly)
 	}}
 	credentialsPage := settingsPage{"credentials", "lock", locales.Credentials(), a.credentialsView}
 	windowPage := settingsPage{"window", "app-window", locales.Window(), func(c *ui.Context, k *colors) {
-		settingSwitch(c, k, locales.FullScreen(), "", &a.cfg.FullScreen)
-		settingSwitch(c, k, locales.DynamicResolution(), "", &a.cfg.DynamicResolution)
+		saveSwitch(c, k, locales.FullScreen(), &a.cfg.FullScreen)
+		saveSwitch(c, k, locales.DynamicResolution(), &a.cfg.DynamicResolution)
 		if a.displays != nil {
 			if ds := a.displays(); len(ds) > 1 {
 				settingRow(c, k, locales.FullScreenOn(), "", func() {
-					selectValue(c, &a.cfg.FullScreenDisplay, append([]string{""}, ds...), func(d string) string {
+					if selectValue(c, &a.cfg.FullScreenDisplay, append([]string{""}, ds...), func(d string) string {
 						if d == "" {
 							return locales.DisplayCurrent()
 						}
 						return d
-					})
+					}) {
+						a.saveConfig()
+					}
 				})
 			}
 		}

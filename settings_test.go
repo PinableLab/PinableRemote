@@ -157,3 +157,26 @@ func TestConnectionScreenPrivacySwitch(t *testing.T) {
 		t.Fatal("VNC-only privacy switch is present for native RDP")
 	}
 }
+
+// Direct controls persist as soon as they change, just like numeric controls.
+func TestSettingsReconnectPersistsOnChange(t *testing.T) {
+	a := newTestApp(t)
+	for _, step := range []string{"Settings", "Connection"} {
+		if err := a.tt.Click(step); err != nil {
+			t.Fatal(err)
+		}
+		a.tt.Frame()
+	}
+	original := a.cfg.Reconnect
+	if err := a.tt.Click("Reconnect when the connection drops"); err != nil {
+		t.Fatal(err)
+	}
+	a.tt.Frame()
+	saved, err := viewer.LoadConfig(filepath.Join(a.dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.cfg.Reconnect == original || saved.Reconnect != a.cfg.Reconnect {
+		t.Fatalf("Reconnect in memory = %v, on disk = %v, original = %v", a.cfg.Reconnect, saved.Reconnect, original)
+	}
+}
